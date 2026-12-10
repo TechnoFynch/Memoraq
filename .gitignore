@@ -32,3 +32,6 @@ coverage/
 
 # Docker
 docker-data/
+
+# Added by me
+*.tsbuildinfo
