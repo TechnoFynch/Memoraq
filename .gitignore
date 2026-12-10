@@ -1,0 +1,34 @@
+
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Build
+.next/
+dist/
+build/
+out/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Testing
+coverage/
+
+# Docker
+docker-data/
