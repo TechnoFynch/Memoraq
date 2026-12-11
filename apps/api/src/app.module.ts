@@ -9,6 +9,8 @@ import { WebsocketModule } from './websocket/websocket.module.js';
 import { LoggerModule } from './common/loggers/logger.module.js';
 import { APP_FILTER } from '@nestjs/core';
 import { GlobalExceptionFilter } from '@/common/filters/global-exception.filter.js';
+import { UsersModule } from './users/users.module.js';
+import { FileUploadModule } from './file-upload/file-upload.module.js';
 
 @Module({
   imports: [
@@ -44,6 +46,8 @@ import { GlobalExceptionFilter } from '@/common/filters/global-exception.filter.
     DatabaseModule,
     WebsocketModule,
     LoggerModule,
+    UsersModule,
+    FileUploadModule,
   ],
   controllers: [AppController],
   providers: [

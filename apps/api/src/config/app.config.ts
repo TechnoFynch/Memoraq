@@ -35,6 +35,10 @@ export default registerAs('app', () => ({
     },
   },
   frontendUrl: process.env.FRONTEND_URL,
+  jwt: {
+    secret: process.env.JWT_SECRET,
+    exp: process.env.JWT_EXPIRATION,
+  },
 }));
 
 export const envSchema = z.object({
@@ -70,4 +74,8 @@ export const envSchema = z.object({
 
   //Frontend url for cors
   FRONTEND_URL: z.url(),
+
+  //JWT for auth
+  JWT_SECRET: z.string(),
+  JWT_EXPIRATION: z.string(),
 });
