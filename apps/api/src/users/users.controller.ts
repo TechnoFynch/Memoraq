@@ -1,0 +1,51 @@
+import { Body, Controller, Get, Post, Res } from '@nestjs/common';
+import { UsersService } from './users.service.js';
+import {
+  type LoginUserPayload,
+  RegisterUserSchema,
+  type RegisterUserPayload,
+  LoginUserSchema,
+} from '@/users/users.validator.js';
+import z4 from 'zod/v4';
+import type { Response } from 'express';
+
+@Controller('/')
+export class UsersController {
+  constructor(private readonly usersService: UsersService) {}
+
+  @Get('/users')
+  async getAllUsers() {
+    return await this.usersService.getAllUsers();
+  }
+
+  @Post('/auth/register')
+  async registerUser(
+    @Body() payload: RegisterUserPayload,
+    @Res() res: Response,
+  ) {
+    try {
+      z4.parse(RegisterUserSchema, payload);
+
+      const { code, result } = await this.usersService.registerUser(payload);
+
+      return res.status(code).json(result);
+    } catch (error) {
+      console.log(error);
+      throw error;
+    }
+  }
+
+  @Post('/auth/login')
+  async loginUser(@Body() payload: LoginUserPayload, @Res() res: Response) {
+    try {
+      z4.parse(LoginUserSchema, payload);
+
+      const { code, result } = await this.usersService.login(payload);
+
+      return res.status(code).json(result);
+    } catch (error) {
+      console.log(error);
+      throw error;
+    }
+  }
+}

@@ -10,6 +10,8 @@ async function bootstrap() {
 
   app.useLogger(app.get(WINSTON_MODULE_NEST_PROVIDER));
 
+  app.setGlobalPrefix('/api/v1');
+
   await app.listen(process.env.PORT ?? 3001);
 }
 await bootstrap();
