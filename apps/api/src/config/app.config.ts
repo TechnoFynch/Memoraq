@@ -22,10 +22,14 @@ export default registerAs('app', () => ({
   docling: {
     uri: process.env.DOCLING_BASE_URL,
   },
-  cloudinary: {
-    cloud: process.env.CLOUDINARY_CLOUD_NAME,
-    apiKey: process.env.CLOUDINARY_API_KEY,
-    secretKey: process.env.CLOUDINARY_API_SECRET,
+  rustfs: {
+    accessKey: process.env.RUSTFS_ACCESS_KEY,
+    secretKey: process.env.RUSTFS_SECRET_KEY,
+    endpoint: process.env.RUSTFS_ENDPOINT,
+    consoleUrl: process.env.RUSTFS_CONSOLE_URL,
+    region: process.env.RUSTFS_REGION,
+    bucket: process.env.RUSTFS_BUCKET,
+    forcePathStyle: process.env.RUSTFS_FORCE_PATH_STYLE === 'true',
   },
   ai: {
     uri: process.env.OLLAMA_BASE_URL,
@@ -62,20 +66,24 @@ export const envSchema = z.object({
   // Docling
   DOCLING_BASE_URL: z.url(),
 
-  // Cloudinary
-  CLOUDINARY_CLOUD_NAME: z.string().min(1),
-  CLOUDINARY_API_KEY: z.string().min(1),
-  CLOUDINARY_API_SECRET: z.string().min(1),
+  // RustFS
+  RUSTFS_ACCESS_KEY: z.string().min(1),
+  RUSTFS_SECRET_KEY: z.string().min(1),
+  RUSTFS_ENDPOINT: z.url(),
+  RUSTFS_CONSOLE_URL: z.url(),
+  RUSTFS_REGION: z.string().min(1),
+  RUSTFS_BUCKET: z.string().min(1),
+  RUSTFS_FORCE_PATH_STYLE: z.enum(['true', 'false']),
 
   // Ollama AI
   OLLAMA_BASE_URL: z.url(),
   EMBEDDING_MODEL: z.string().min(1),
   LANGUAGE_MODEL: z.string().min(1),
 
-  //Frontend url for cors
+  // Frontend URL for CORS
   FRONTEND_URL: z.url(),
 
-  //JWT for auth
-  JWT_SECRET: z.string(),
-  JWT_EXPIRATION: z.string(),
+  // JWT for auth
+  JWT_SECRET: z.string().min(1),
+  JWT_EXPIRATION: z.string().min(1),
 });

@@ -11,6 +11,9 @@ import { APP_FILTER } from '@nestjs/core';
 import { GlobalExceptionFilter } from '@/common/filters/global-exception.filter.js';
 import { UsersModule } from './users/users.module.js';
 import { FileUploadModule } from './file-upload/file-upload.module.js';
+import { FileStorageModule } from './file-storage/file-storage.module.js';
+import { JobsModule } from './jobs/jobs.module.js';
+import { JwtModule } from '@nestjs/jwt';
 
 @Module({
   imports: [
@@ -43,11 +46,23 @@ import { FileUploadModule } from './file-upload/file-upload.module.js';
         },
       }),
     }),
+    JwtModule.registerAsync({
+      global: true,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        secret: config.get<string>('app.jwt.secret')!,
+        signOptions: {
+          expiresIn: config.get<number>('app.jwt.exp')!,
+        },
+      }),
+    }),
     DatabaseModule,
     WebsocketModule,
     LoggerModule,
     UsersModule,
     FileUploadModule,
+    FileStorageModule,
+    JobsModule,
   ],
   controllers: [AppController],
   providers: [

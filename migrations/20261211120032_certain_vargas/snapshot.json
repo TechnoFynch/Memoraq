@@ -1,0 +1,83 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ff2d73dc-d078-452a-bbc3-5ff9ab410371",
+  "prevIds": [
+    "d5a93b13-2be6-458c-ab5e-b36fd87567d6"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "documents",
+        "content_hash"
+      ],
+      "writes": [
+        "s|col|public.documents.content_hash",
+        "n|col|public.documents.content_hash",
+        "e|col|public.documents.content_hash"
+      ],
+      "reads": [
+        "n|tbl|public.documents",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "documents"
+      ],
+      "writes": [
+        "s|uq|public.documents.user_id_content_hash",
+        "n|uq|public.documents.user_id_content_hash",
+        "e|uq|public.documents.user_id_content_hash",
+        "n|con|public.documents.user_id_content_hash",
+        "n|rel|public.user_id_content_hash"
+      ],
+      "reads": [
+        "n|tbl|public.documents",
+        "n|sch|public",
+        "n|col|public.documents.user_id",
+        "n|col|public.documents.content_hash"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "documents",
+        "name": "content_hash",
+        "type": "varchar(64)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "documents",
+        "name": "user_id_content_hash",
+        "nameExplicit": true,
+        "columns": [
+          "user_id",
+          "content_hash"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}
