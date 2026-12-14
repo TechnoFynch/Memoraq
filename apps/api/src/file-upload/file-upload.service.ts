@@ -94,7 +94,7 @@ export class FileUploadService {
     try {
       const uploadResults = await Promise.allSettled(
         filesWithHash.map(async ({ file, contentHash }) => {
-          const fileKey = `${file.originalname}#${randomUUID()}`;
+          const fileKey = `users/${existingUser.id}/documents/${randomUUID()}`;
           const storageKey = await this.storageService.uploadFile(
             fileKey,
             file.buffer,
@@ -192,7 +192,7 @@ export class FileUploadService {
           this.databaseProvider.db
             .update(Document)
             .set({
-              status: DocumentStatus.FAILED,
+              status: DocumentStatus.UPLOADED,
               errorMessage,
               updatedAt: new Date(),
             })
@@ -209,7 +209,12 @@ export class FileUploadService {
               status: DocumentStatus.QUEUED,
               updatedAt: new Date(),
             })
-            .where(inArray(Document.id, queuedIds))
+            .where(
+              and(
+                inArray(Document.id, queuedIds),
+                eq(Document.status, DocumentStatus.UPLOADED),
+              ),
+            )
         : Promise.resolve(),
       ...failedUpdates,
     ]);

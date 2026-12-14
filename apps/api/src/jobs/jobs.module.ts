@@ -1,13 +1,26 @@
 import { Module } from '@nestjs/common';
-import { JobsService } from './jobs.service.js';
+import { DocumentProcessingService } from './document-processing.service.js';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { QUEUES } from '@/common/constants/jobs.constants.js';
-import { JobProcessor } from '@/jobs/jobs.processor.js';
+import { DocumentProcessor } from '@/jobs/document-processor.processor.js';
+import { DocumentEmbeddingProcessor } from '@/jobs/document-embedding.processor.js';
+import { DocumentEmbeddingService } from '@/jobs/document-embedding.service.js';
+import { FileStorageModule } from '@/file-storage/file-storage.module.js';
+import { HttpClientModule } from '@nestjs/http-client';
 
 @Module({
-  providers: [JobsService, JobProcessor],
-  exports: [JobsService, BullModule],
+  providers: [
+    DocumentProcessingService,
+    DocumentEmbeddingService,
+    DocumentProcessor,
+    DocumentEmbeddingProcessor,
+  ],
+  exports: [
+    DocumentProcessingService,
+    DocumentEmbeddingService,
+    BullModule,
+  ],
   imports: [
     BullModule.forRootAsync({
       inject: [ConfigService],
@@ -19,9 +32,21 @@ import { JobProcessor } from '@/jobs/jobs.processor.js';
       }),
     }),
 
-    BullModule.registerQueue({
-      name: QUEUES.DOCUMENT_PROCESSING,
+    BullModule.registerQueue(
+      {
+        name: QUEUES.DOCUMENT_PROCESSING,
+      },
+      {
+        name: QUEUES.DOCUMENT_EMBEDDING,
+      },
+    ),
+    HttpClientModule.registerAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        baseUrl: `${config.get<string>('app.docling.uri')}/v1`,
+      }),
     }),
+    FileStorageModule,
   ],
 })
 export class JobsModule {}

@@ -1,3 +1,4 @@
+import { relations } from '@/database/schema/relations.js';
 import {
   Injectable,
   OnApplicationShutdown,
@@ -18,7 +19,7 @@ export class DatabaseProvider implements OnApplicationShutdown, OnModuleInit {
       connectionString: config.get<string>('app.database.uri'),
     });
 
-    this.db = drizzle({ client: this.client });
+    this.db = drizzle({ client: this.client, relations: relations });
   }
 
   async connect() {

@@ -15,6 +15,7 @@ export enum DocumentStatus {
   UPLOADED = 'uploaded',
   QUEUED = 'queued',
   PROCESSING = 'processing',
+  PARSED = 'parsed',
   PROCESSED = 'processed',
   FAILED = 'failed',
 }
@@ -54,6 +55,9 @@ export const Document = pgTable(
       .notNull(),
 
     processedAt: timestamp('processed_at', { withTimezone: true }),
+
+    doclingTaskId: varchar('docling_task_id', { length: 255 }),
+    processedStorageKey: varchar('processed_storage_key', { length: 1024 }),
 
     contentHash: varchar('content_hash', { length: 64 }).notNull(),
   },
