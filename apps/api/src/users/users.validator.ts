@@ -20,3 +20,8 @@ export const LoginUserSchema = z.object({
 });
 
 export type LoginUserPayload = z.infer<typeof LoginUserSchema>;
+
+export type LoggedInUser = {
+  id: string;
+  email: string;
+};
