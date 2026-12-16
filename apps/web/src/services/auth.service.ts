@@ -25,7 +25,8 @@ export interface RegisterPayload {
 
 interface AuthResponseData {
   user: User;
-  accessToken: string;
+  accessToken?: string;
+  token?: string;
 }
 
 export const authService = {
@@ -50,18 +51,25 @@ export const authService = {
       };
     }
 
-    const res = await apiRequest<AuthResponseData>('/users/login', {
+    const res = await apiRequest<AuthResponseData>('/auth/login', {
       method: 'POST',
       body: { email: payload.email, password: payload.password },
       skipAuth: true,
     });
 
-    if (res.data?.accessToken) {
-      setAccessToken(res.data.accessToken, payload.rememberMe ?? true);
-      setStoredUser(res.data.user);
+    const accessToken = res.data?.accessToken ?? res.data?.token;
+
+    if (!res.data?.user || !accessToken) {
+      throw new Error('The API login response did not include an access token.');
     }
 
-    return res;
+    setAccessToken(accessToken, payload.rememberMe ?? true);
+    setStoredUser(res.data.user);
+
+    return {
+      ...res,
+      data: { user: res.data.user, accessToken },
+    };
   },
 
   async register(
@@ -86,7 +94,7 @@ export const authService = {
       };
     }
 
-    const res = await apiRequest<AuthResponseData>('/users/register', {
+    const res = await apiRequest<AuthResponseData>('/auth/register', {
       method: 'POST',
       body: payload,
       skipAuth: true,

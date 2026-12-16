@@ -14,6 +14,7 @@ import { FileUploadModule } from './file-upload/file-upload.module.js';
 import { FileStorageModule } from './file-storage/file-storage.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { JwtModule } from '@nestjs/jwt';
+import { ProjectModule } from './project/project.module.js';
 
 @Module({
   imports: [
@@ -63,6 +64,7 @@ import { JwtModule } from '@nestjs/jwt';
     FileUploadModule,
     FileStorageModule,
     JobsModule,
+    ProjectModule,
   ],
   controllers: [AppController],
   providers: [

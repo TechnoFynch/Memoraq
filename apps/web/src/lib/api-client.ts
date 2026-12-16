@@ -45,15 +45,24 @@ export async function apiRequest<T>(
     }
   }
 
-  const response = await fetch(`${env.apiBaseUrl}${path}`, {
-    ...options,
-    headers,
-    body: isFormData
-      ? (options.body as FormData)
-      : options.body !== undefined
-        ? JSON.stringify(options.body)
-        : undefined,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${env.apiBaseUrl}${path}`, {
+      ...options,
+      headers,
+      body: isFormData
+        ? (options.body as FormData)
+        : options.body !== undefined
+          ? JSON.stringify(options.body)
+          : undefined,
+    });
+  } catch (error) {
+    throw new ApiClientError(
+      `Unable to reach the API at ${env.apiBaseUrl}. Check that the API server is running and allows requests from this frontend.`,
+      0,
+      error,
+    );
+  }
 
   let parsed: ApiResponse<T> | null = null;
   try {

@@ -93,10 +93,17 @@ export default function DocumentsPage() {
         pageSize,
       });
       setResult(data);
+    } catch (err) {
+      showToast({
+        title: 'Failed to load documents',
+        description:
+          err instanceof Error ? err.message : 'Unable to reach API server.',
+        variant: 'error',
+      });
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, fileTypeFilter, sortBy, sortDir, page]);
+  }, [search, statusFilter, fileTypeFilter, sortBy, sortDir, page, showToast]);
 
   useEffect(() => {
     void loadDocuments();

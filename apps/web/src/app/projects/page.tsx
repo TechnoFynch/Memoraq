@@ -45,10 +45,17 @@ export default function ProjectsPage() {
     try {
       const data = await projectsService.list();
       setProjects(data);
+    } catch (err) {
+      showToast({
+        title: 'Failed to load projects',
+        description:
+          err instanceof Error ? err.message : 'Unable to reach API server.',
+        variant: 'error',
+      });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     void loadProjects();

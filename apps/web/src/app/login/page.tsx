@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { env } from '@/lib/env';
 import { Eye, EyeOff, Lock, Mail, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -14,8 +15,8 @@ export default function LoginPage() {
   const { login } = useAuth();
   const { showToast } = useToast();
 
-  const [email, setEmail] = useState('aarav@memoraq.ai');
-  const [password, setPassword] = useState('••••••••••••');
+  const [email, setEmail] = useState(env.useMockApi ? 'aarav@memoraq.ai' : '');
+  const [password, setPassword] = useState(env.useMockApi ? '••••••••••••' : '');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>(

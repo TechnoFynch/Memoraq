@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/StatusIndicator';
 import { useAuth } from '@/contexts/AuthContext';
 import { useDocumentRealtime } from '@/contexts/DocumentRealtimeContext';
+import { useToast } from '@/contexts/ToastContext';
 import {
   formatFileSize,
   formatRelativeTime,
@@ -37,6 +38,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const { subscribe, applyEventToDocument } = useDocumentRealtime();
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -53,10 +55,19 @@ export default function DashboardPage() {
       ]);
       setDocuments(docs);
       setProjects(prjs);
+    } catch (err) {
+      showToast({
+        title: 'Unable to load dashboard data',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Ensure the backend API is running and reachable.',
+        variant: 'error',
+      });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     void loadData();

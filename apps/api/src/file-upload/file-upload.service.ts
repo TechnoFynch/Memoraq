@@ -12,7 +12,28 @@ import { UsersService } from '@/users/users.service.js';
 import { InjectQueue } from '@nestjs/bullmq';
 import { QUEUES } from '@/common/constants/jobs.constants.js';
 import { Queue } from 'bullmq';
-import { and, eq, inArray } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  or,
+} from 'drizzle-orm';
+import { DocumentProgress } from '@/database/schema/document-progress.model.js';
+import { DocumentProject } from '@/database/schema/document-project.model.js';
+
+interface ListDocumentsQuery {
+  search?: string;
+  status?: string;
+  fileType?: string;
+  sortBy?: string;
+  sortDir?: string;
+  page?: string | number;
+  pageSize?: string | number;
+}
 
 @Injectable()
 export class FileUploadService {
@@ -32,6 +53,166 @@ export class FileUploadService {
     @InjectQueue(QUEUES.DOCUMENT_PROCESSING)
     private readonly documentQueue: Queue,
   ) {}
+
+  async listDocuments(user: LoggedInUser, query: ListDocumentsQuery = {}) {
+    try {
+      const page = Math.max(1, Number(query.page) || 1);
+      const pageSize = Math.min(200, Math.max(1, Number(query.pageSize) || 8));
+      const conditions = [eq(Document.userId, user.id)];
+
+      const search = query.search?.trim();
+      if (search) {
+        conditions.push(ilike(Document.name, `%${search}%`));
+      }
+
+      if (
+        query.status &&
+        query.status !== 'all' &&
+        Object.values(DocumentStatus).includes(query.status as DocumentStatus)
+      ) {
+        conditions.push(eq(Document.status, query.status as DocumentStatus));
+      }
+
+      const fileType = query.fileType?.trim().toUpperCase();
+      if (fileType && fileType !== 'ALL' && /^[A-Z0-9]+$/.test(fileType)) {
+        const extensionMatch = (extension: string) =>
+          ilike(Document.name, `%.${extension}`);
+
+        switch (fileType) {
+          case 'PDF':
+            conditions.push(
+              or(eq(Document.mimeType, 'application/pdf'), extensionMatch('pdf'))!,
+            );
+            break;
+          case 'DOCX':
+            conditions.push(
+              or(
+                eq(
+                  Document.mimeType,
+                  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                ),
+                extensionMatch('docx'),
+                extensionMatch('doc'),
+              )!,
+            );
+            break;
+          case 'PPTX':
+            conditions.push(
+              or(
+                eq(
+                  Document.mimeType,
+                  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                ),
+                extensionMatch('pptx'),
+              )!,
+            );
+            break;
+          case 'XLSX':
+            conditions.push(
+              or(
+                eq(
+                  Document.mimeType,
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                ),
+                extensionMatch('xlsx'),
+              )!,
+            );
+            break;
+          case 'CSV':
+            conditions.push(extensionMatch('csv'));
+            break;
+          case 'MD':
+            conditions.push(
+              or(eq(Document.mimeType, 'text/markdown'), extensionMatch('md'))!,
+            );
+            break;
+          case 'HTML':
+            conditions.push(
+              or(eq(Document.mimeType, 'text/html'), extensionMatch('html'))!,
+            );
+            break;
+          default:
+            conditions.push(extensionMatch(fileType.toLowerCase()));
+        }
+      }
+
+      const where = and(...conditions);
+      const [{ total = 0 } = {}] = await this.databaseProvider.db
+        .select({ total: count() })
+        .from(Document)
+        .where(where);
+
+      const sortBy =
+        query.sortBy === 'name' || query.sortBy === 'size'
+          ? query.sortBy
+          : 'createdAt';
+      const sortColumn =
+        sortBy === 'name'
+          ? Document.name
+          : sortBy === 'size'
+            ? Document.size
+            : Document.createdAt;
+      const primaryOrder =
+        query.sortDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
+
+      const documents = await this.databaseProvider.db
+        .select()
+        .from(Document)
+        .where(where)
+        .orderBy(primaryOrder, desc(Document.id))
+        .limit(pageSize)
+        .offset((page - 1) * pageSize);
+
+      const documentIds = documents.map((document) => document.id);
+      const [progressRows, projectRows] = documentIds.length
+        ? await Promise.all([
+            this.databaseProvider.db
+              .select()
+              .from(DocumentProgress)
+              .where(inArray(DocumentProgress.documentId, documentIds)),
+            this.databaseProvider.db
+              .select()
+              .from(DocumentProject)
+              .where(inArray(DocumentProject.documentId, documentIds)),
+          ])
+        : [[], []];
+
+      const progressByDocument = new Map(
+        progressRows.map((progress) => [progress.documentId, progress] as const),
+      );
+      const projectsByDocument = new Map<string, string[]>();
+      for (const relation of projectRows) {
+        const projectIds = projectsByDocument.get(relation.documentId) ?? [];
+        projectIds.push(relation.projectId);
+        projectsByDocument.set(relation.documentId, projectIds);
+      }
+
+      const items = documents.map((document) => {
+        const progress = progressByDocument.get(document.id);
+        return {
+          ...document,
+          progress: {
+            processingStage: progress?.processingStage ?? 'pending',
+            totalChunks: progress?.totalChunks ?? 0,
+            processedChunks: progress?.processedChunks ?? 0,
+            updatedAt: progress?.updatedAt ?? document.updatedAt,
+          },
+          projectIds: projectsByDocument.get(document.id) ?? [],
+        };
+      });
+
+      return TResponse(HttpStatusCodes.OK, true, 'Documents retrieved', {
+        items,
+        total: Number(total),
+        page,
+        pageSize,
+        totalPages: Math.max(1, Math.ceil(Number(total) / pageSize)),
+      });
+    } catch (error) {
+      this.logger.error(error);
+      throw error;
+    }
+  }
 
   async uploadFile(files: Express.Multer.File[], user: LoggedInUser) {
     if (!files?.length) {
@@ -220,12 +401,34 @@ export class FileUploadService {
     ]);
 
     const successFiles = uploadedFiles.map((file) => file.name);
+    const documents = uploadedFiles.map((file, index) => {
+      const queueResult = queueResults[index];
+      const queued = queueResult?.status === 'fulfilled';
+      return {
+        ...file,
+        status: queued ? DocumentStatus.QUEUED : DocumentStatus.UPLOADED,
+        errorMessage: queued
+          ? null
+          : queueResult?.status === 'rejected'
+            ? queueResult.reason instanceof Error
+              ? queueResult.reason.message
+              : 'Failed to queue document for processing'
+            : null,
+        progress: {
+          processingStage: 'pending',
+          totalChunks: 0,
+          processedChunks: 0,
+          updatedAt: file.updatedAt,
+        },
+        projectIds: [],
+      };
+    });
 
     return TResponse(
       HttpStatusCodes.OK,
       true,
       `${successFiles.length} files uploaded successfully`,
-      { files: successFiles },
+      { files: successFiles, documents },
     );
   }
 }

@@ -61,10 +61,14 @@ export const uploadService = {
 
         xhr.onload = () => {
           signal?.removeEventListener('abort', abortHandler);
-          let parsed: ApiResponse<{ files?: string[] }> | null = null;
+          let parsed: ApiResponse<{
+            files?: string[];
+            documents?: DocumentItem[];
+          }> | null = null;
           try {
             parsed = JSON.parse(xhr.responseText) as ApiResponse<{
               files?: string[];
+              documents?: DocumentItem[];
             }>;
           } catch {
             parsed = null;
@@ -85,6 +89,7 @@ export const uploadService = {
             resolve({
               success: true,
               message: parsed?.message ?? 'Uploaded successfully',
+              document: parsed?.data?.documents?.[0],
             });
             return;
           }

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { env } from '@/lib/env';
 import { formatDate } from '@/lib/format';
 import { MOCK_DEMO_USER } from '@/lib/mock-data';
 import { LogOut, Moon, Shield, User as UserIcon } from 'lucide-react';
@@ -18,8 +19,8 @@ export default function SettingsPage() {
   const { user, logout } = useAuth();
   const { showToast } = useToast();
 
-  const activeUser = user ?? MOCK_DEMO_USER;
-  const [displayName, setDisplayName] = useState(activeUser.name);
+  const activeUser = user ?? (env.useMockApi ? MOCK_DEMO_USER : null);
+  const [displayName, setDisplayName] = useState(activeUser?.name ?? '');
   const [saving, setSaving] = useState(false);
 
   const handleSaveProfile = (e: FormEvent) => {
@@ -73,7 +74,7 @@ export default function SettingsPage() {
               />
               <Input
                 label="Email address"
-                value={activeUser.email}
+                value={activeUser?.email ?? ''}
                 disabled
                 hint="Managed by workspace authentication"
               />
@@ -81,7 +82,9 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-between pt-1">
               <span className="text-xs text-[#9299AB]">
-                Member since {formatDate(activeUser.createdAt)}
+                {activeUser
+                  ? `Member since ${formatDate(activeUser.createdAt)}`
+                  : 'Not signed in'}
               </span>
               <Button type="submit" variant="primary" loading={saving}>
                 Save Changes
@@ -105,7 +108,7 @@ export default function SettingsPage() {
                 JWT Session Authentication
               </p>
               <p className="text-xs text-[#9299AB]">
-                Role: {activeUser.role ?? 'Workspace Member'}
+                Role: {activeUser?.role ?? 'Workspace Member'}
               </p>
             </div>
             <Badge variant="success">Active</Badge>

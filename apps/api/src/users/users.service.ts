@@ -36,6 +36,36 @@ export class UsersService {
     }
   }
 
+  async getCurrentUser(userId: string) {
+    try {
+      const [user] = await this.databaseProvider.db
+        .select({
+          id: User.id,
+          name: User.name,
+          email: User.email,
+          isEmailVerified: User.isEmailVerified,
+          createdAt: User.createdAt,
+          updatedAt: User.updatedAt,
+        })
+        .from(User)
+        .where(eq(User.id, userId))
+        .limit(1);
+
+      if (!user) {
+        return TResponse(
+          HttpStatusCodes.NOT_FOUND,
+          false,
+          'User not found',
+        );
+      }
+
+      return TResponse(HttpStatusCodes.OK, true, 'Success', { user });
+    } catch (error) {
+      this.logger.error(error);
+      throw error;
+    }
+  }
+
   async registerUser(payload: RegisterUserPayload) {
     try {
       const existingUser = await this.findByEmail(payload.email);
