@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Post, Res } from '@nestjs/common';
+import { JwtAuthGuard } from '@/common/guards/auth.guard.js';
+import type { LoggedInUser } from '@/users/users.validator.js';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { UsersService } from './users.service.js';
 import {
   type LoginUserPayload,
@@ -7,7 +17,7 @@ import {
   LoginUserSchema,
 } from '@/users/users.validator.js';
 import z4 from 'zod/v4';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 @Controller('/')
 export class UsersController {
@@ -16,6 +26,15 @@ export class UsersController {
   @Get('/users')
   async getAllUsers() {
     return await this.usersService.getAllUsers();
+  }
+
+  @Get('/me')
+  @UseGuards(JwtAuthGuard)
+  async getCurrentUser(@Req() req: Request, @Res() res: Response) {
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.usersService.getCurrentUser(user.id);
+
+    return res.status(code).json(result);
   }
 
   @Post('/auth/register')

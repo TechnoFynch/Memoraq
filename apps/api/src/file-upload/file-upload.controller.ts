@@ -1,6 +1,8 @@
 import {
   Controller,
+  Get,
   Post,
+  Query,
   Req,
   Res,
   UploadedFiles,
@@ -16,6 +18,22 @@ import { LoggedInUser } from '@/users/users.validator.js';
 @Controller('documents')
 export class FileUploadController {
   constructor(private readonly fileUploadService: FileUploadService) {}
+
+  @Get()
+  @UseGuards(JwtAuthGuard)
+  async listDocuments(
+    @Req() req: Request,
+    @Query() query: Record<string, string>,
+    @Res() res: Response,
+  ) {
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.fileUploadService.listDocuments(
+      user,
+      query,
+    );
+
+    return res.status(code).json({ statusCode: code, ...result });
+  }
 
   @Post('upload')
   @UseInterceptors(

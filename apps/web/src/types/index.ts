@@ -1,0 +1,124 @@
+export type DocumentStatus =
+  | 'uploaded'
+  | 'queued'
+  | 'processing'
+  | 'parsed'
+  | 'processed'
+  | 'failed';
+
+export type DocumentProcessingStage =
+  | 'pending'
+  | 'parsing'
+  | 'chunking'
+  | 'embedding'
+  | 'completed';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role?: string;
+  createdAt: string;
+}
+
+export interface DocumentProgressInfo {
+  processingStage: DocumentProcessingStage;
+  totalChunks: number;
+  processedChunks: number;
+  updatedAt: string;
+}
+
+export interface DocumentItem {
+  id: string;
+  userId: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  storageKey: string;
+  processedStorageKey?: string | null;
+  doclingTaskId?: string | null;
+  contentHash: string;
+  status: DocumentStatus;
+  errorMessage?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  processedAt?: string | null;
+  progress: DocumentProgressInfo;
+  projectIds: string[];
+  tokenCount?: number;
+  pageCount?: number;
+  markdownPreview?: string;
+}
+
+export interface ProjectItem {
+  id: string;
+  userId: string;
+  name: string;
+  description?: string;
+  documentIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiResponse<T = unknown> {
+  statusCode: number;
+  success: boolean;
+  message: string;
+  data?: T;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export type DocumentSortField = 'name' | 'createdAt' | 'size';
+export type SortDirection = 'asc' | 'desc';
+
+export interface DocumentQueryParams {
+  search?: string;
+  status?: DocumentStatus | 'all';
+  fileType?: string;
+  sortBy?: DocumentSortField;
+  sortDir?: SortDirection;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface WebSocketDocumentEvent {
+  fileId: string;
+  projectId?: string;
+  status: DocumentStatus;
+  processingStage?: DocumentProcessingStage;
+  progress?: number;
+  processedChunks?: number;
+  totalChunks?: number;
+  errorMessage?: string | null;
+}
+
+export type UploadItemStatus =
+  | 'pending'
+  | 'uploading'
+  | 'success'
+  | 'duplicate'
+  | 'error'
+  | 'cancelled';
+
+export interface QueuedUploadFile {
+  id: string;
+  file: File;
+  progress: number;
+  status: UploadItemStatus;
+  error?: string;
+  documentId?: string;
+}
+
+export interface ToastItem {
+  id: string;
+  title: string;
+  description?: string;
+  variant: 'success' | 'error' | 'warning' | 'info';
+}
