@@ -44,6 +44,10 @@ export const DocumentChunk = pgTable(
   (table) => [
     index('document_chunks_document_id_idx').on(table.documentId),
     index('document_chunks_user_id_idx').on(table.userId),
+    index('document_chunks_embedding_hnsw_idx').using(
+      'hnsw',
+      table.embedding.op('vector_cosine_ops'),
+    ),
     unique('document_chunks_document_id_chunk_index_unique').on(
       table.documentId,
       table.chunkIndex,

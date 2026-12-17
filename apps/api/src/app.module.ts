@@ -15,6 +15,7 @@ import { FileStorageModule } from './file-storage/file-storage.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { JwtModule } from '@nestjs/jwt';
 import { ProjectModule } from './project/project.module.js';
+import { AiChatModule } from './ai-chat/ai-chat.module.js';
 
 @Module({
   imports: [
@@ -65,6 +66,7 @@ import { ProjectModule } from './project/project.module.js';
     FileStorageModule,
     JobsModule,
     ProjectModule,
+    AiChatModule,
   ],
   controllers: [AppController],
   providers: [
