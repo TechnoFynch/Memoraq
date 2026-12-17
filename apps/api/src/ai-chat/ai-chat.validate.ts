@@ -20,8 +20,8 @@ export type TRetrievedChunks = {
 
 export type TContext = {
   summary: string;
-  chunks: Partial<TRetrievedChunks>[];
-  history: Partial<TMessages>[];
+  chunks: Pick<TRetrievedChunks, 'id' | 'headingPath' | 'content'>[];
+  history: Pick<TMessages, 'role' | 'content'>[];
   question: string;
 };
 

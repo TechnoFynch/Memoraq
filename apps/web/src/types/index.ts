@@ -60,6 +60,30 @@ export interface ProjectItem {
   updatedAt: string;
 }
 
+export interface ChatConversation {
+  id: string;
+  userId: string;
+  projectId: string;
+  summary: string | null;
+  messageCount: number;
+  summarizedThroughMessageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  sourceChunkIds: string[] | null;
+  createdAt: string;
+}
+
+export interface ConversationWithMessages extends ChatConversation {
+  messages: ChatMessage[];
+}
+
 export interface ApiResponse<T = unknown> {
   statusCode: number;
   success: boolean;

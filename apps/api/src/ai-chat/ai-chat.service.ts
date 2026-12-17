@@ -3,6 +3,7 @@ import {
   TConversation,
   TMessages,
   TRetrievedChunks,
+  UserQuerySchema,
 } from '@/ai-chat/ai-chat.validate.js';
 import { HttpStatusCodes } from '@/common/enums/http-status-codes.enum.js';
 import { TResponse } from '@/common/utils/response.util.js';
@@ -10,37 +11,28 @@ import { DatabaseProvider } from '@/database/database.provider.js';
 import {
   ConversationMessage,
   ConversationMessageRole,
-  conversationMessageRoleEnum,
 } from '@/database/schema/conversation-message.model.js';
 import { Conversation } from '@/database/schema/conversation.model.js';
 import { DocumentChunk } from '@/database/schema/document-chunk.model.js';
 import { DocumentProject } from '@/database/schema/document-project.model.js';
 import { Document, DocumentStatus } from '@/database/schema/document.model.js';
 import { Project } from '@/database/schema/project.model.js';
-import { UsersService } from '@/users/users.service.js';
 import {
-  SystemMessage,
   AIMessage,
   HumanMessage,
+  SystemMessage,
 } from '@langchain/core/messages';
 import { ChatOllama, OllamaEmbeddings } from '@langchain/ollama';
 import {
   BadRequestException,
   Inject,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { Logger } from 'winston';
-import { string } from 'zod';
-
-const DEFAULT_MAX_CHUNK_CHARS = 1500;
-const DEFAULT_CHUNK_OVERLAP_CHARS = 200;
-const DEFAULT_EMBED_BATCH_SIZE = 16;
-const DEFAULT_EMBEDDING_DIMENSIONS = 768;
 
 const SYSTEM_PROMPT = `
 You are a chatbot for Memoraq and you will read information from the provided context to respond to the user queries.
@@ -52,16 +44,13 @@ IMPORTANT RULES:
 
 const SUMMARY_THRESHOLD = 20; // unsummarized messages before summarizing
 const RECENT_WINDOW = 8; // newest messages always sent verbatim
+const RETRIEVAL_K = 5; // chunks retrieved per question
 const SUMMARY_PROMPT =
   'Update the summary of this project chat. Keep only facts stated in the conversation about the project. Be concise.';
 
 @Injectable()
 export class AiChatService {
   private readonly embeddingModel: OllamaEmbeddings;
-  private readonly maxChunkChars: number;
-  private readonly chunkOverlapChars: number;
-  private readonly embedBatchSize: number;
-  private readonly embeddingDimensions: number;
   private readonly chatModel: ChatOllama;
 
   constructor(
@@ -74,74 +63,198 @@ export class AiChatService {
     @Inject()
     private readonly config: ConfigService,
   ) {
+    const baseUrl = config.getOrThrow<string>('app.ai.uri');
+
     this.embeddingModel = new OllamaEmbeddings({
-      baseUrl: config.getOrThrow<string>('app.ai.uri'),
+      baseUrl,
       model: config.getOrThrow<string>('app.ai.models.embedding'),
     });
 
+    // Low temperature: question answering over documents, not creative writing.
     this.chatModel = new ChatOllama({
-      baseUrl: config.getOrThrow<string>('app.ai.uri'),
+      baseUrl,
       model: config.getOrThrow<string>('app.ai.models.language'),
+      temperature: 0.1,
+      // Qwen3 models can spend a long time in a separate reasoning channel.
+      // This Q&A flow needs the final answer only.
+      think: false,
+      numPredict: 512,
     });
-
-    this.maxChunkChars =
-      config.get<number>('app.ai.embedding.maxChunkChars') ??
-      DEFAULT_MAX_CHUNK_CHARS;
-    this.chunkOverlapChars =
-      config.get<number>('app.ai.embedding.chunkOverlapChars') ??
-      DEFAULT_CHUNK_OVERLAP_CHARS;
-    this.embedBatchSize =
-      config.get<number>('app.ai.embedding.batchSize') ??
-      DEFAULT_EMBED_BATCH_SIZE;
-    this.embeddingDimensions =
-      config.get<number>('app.ai.embedding.dimensions') ??
-      DEFAULT_EMBEDDING_DIMENSIONS;
   }
 
-  private async assertProjectOwner(userId: string, projectId: string) {
-    try {
-      const [project] = await this.databaseProvider.db
-        .select()
-        .from(Project)
-        .where(and(eq(Project.userId, userId), eq(Project.id, projectId)))
-        .limit(1);
+  // ---------- Ownership guards (throw 404, never create) ----------
 
-      if (!project) {
-        throw new NotFoundException('This project does not exist');
-      }
+  private async assertProjectOwner(
+    userId: string,
+    projectId: string,
+  ): Promise<typeof Project.$inferSelect> {
+    const [project] = await this.databaseProvider.db
+      .select()
+      .from(Project)
+      .where(and(eq(Project.id, projectId), eq(Project.userId, userId)))
+      .limit(1);
 
-      return project;
-    } catch (error) {
-      this.logger.error(error);
-      throw error;
+    if (!project) {
+      throw new NotFoundException('This project does not exist');
     }
+    return project;
   }
 
   private async assertConversationOwner(
     userId: string,
     conversationId: string,
-  ) {
-    try {
-      const [conversation] = await this.databaseProvider.db
-        .select()
-        .from(Conversation)
-        .where(
-          and(
-            eq(Conversation.userId, userId),
-            eq(Conversation.id, conversationId),
-          ),
-        )
-        .limit(1);
+  ): Promise<TConversation> {
+    const [conversation] = await this.databaseProvider.db
+      .select()
+      .from(Conversation)
+      .where(
+        and(
+          eq(Conversation.id, conversationId),
+          eq(Conversation.userId, userId),
+        ),
+      )
+      .limit(1);
 
-      if (!conversation) {
-        throw new NotFoundException('This conversation does not exist');
-      }
-
-      return conversation;
-    } catch (error) {
-      this.logger.error(error);
-      throw error;
+    if (!conversation) {
+      throw new NotFoundException('This conversation does not exist');
     }
+    return conversation;
+  }
+
+  // ---------- Endpoints ----------
+
+  public async createConversation(userId: string, projectId: string) {
+    await this.assertProjectOwner(userId, projectId);
+
+    const [conversation] = await this.databaseProvider.db
+      .insert(Conversation)
+      .values({ userId, projectId })
+      .returning();
+
+    return TResponse(HttpStatusCodes.CREATED, true, 'Conversation created', {
+      conversation,
+    });
+  }
+
+  public async listConversations(userId: string, projectId: string) {
+    await this.assertProjectOwner(userId, projectId);
+
+    const conversations = await this.databaseProvider.db
+      .select()
+      .from(Conversation)
+      .where(
+        and(
+          eq(Conversation.userId, userId),
+          eq(Conversation.projectId, projectId),
+        ),
+      )
+      .orderBy(desc(Conversation.updatedAt));
+
+    return TResponse(HttpStatusCodes.OK, true, 'Success', { conversations });
+  }
+
+  public async getConversation(userId: string, conversationId: string) {
+    const owned = await this.assertConversationOwner(userId, conversationId);
+
+    const [conversation] = await this.databaseProvider.db
+      .select()
+      .from(Conversation)
+      .where(eq(Conversation.id, owned.id))
+      .limit(1);
+    const messages = await this.databaseProvider.db
+      .select()
+      .from(ConversationMessage)
+      .where(eq(ConversationMessage.conversationId, owned.id))
+      .orderBy(
+        asc(ConversationMessage.createdAt),
+        asc(ConversationMessage.id),
+      );
+
+    return TResponse(HttpStatusCodes.OK, true, 'Success', {
+      conversation: conversation ? { ...conversation, messages } : null,
+    });
+  }
+
+  public async deleteConversation(userId: string, conversationId: string) {
+    const owned = await this.assertConversationOwner(userId, conversationId);
+
+    // Messages are removed by ON DELETE CASCADE.
+    await this.databaseProvider.db
+      .delete(Conversation)
+      .where(eq(Conversation.id, owned.id));
+
+    return TResponse(HttpStatusCodes.OK, true, 'Conversation deleted');
+  }
+
+  public async sendMessageHandler(
+    userId: string,
+    conversationId: string,
+    query: string,
+  ) {
+    const parsed = UserQuerySchema.safeParse({ query: query.trim() });
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0].message);
+    }
+    const question = parsed.data.query;
+
+    // Guard first: a foreign conversation never reaches retrieval or the model.
+    const conversation = await this.assertConversationOwner(
+      userId,
+      conversationId,
+    );
+
+    const recent = await this.loadRecentHistory(conversation.id);
+    const chunks = await this.retrieveChunks(
+      userId,
+      conversation.projectId,
+      question,
+    );
+    const context = this.buildContext(conversation, recent, chunks, question);
+
+    // Nothing is saved until the answer exists.
+    const answer = await this.generateAnswer(context);
+
+    const [userMessage, assistantMessage] = await this.persistExchange(
+      conversation.id,
+      question,
+      answer,
+      chunks.map((c) => c.id),
+    );
+
+    const [updated] = await this.databaseProvider.db
+      .select()
+      .from(Conversation)
+      .where(eq(Conversation.id, conversation.id))
+      .limit(1);
+
+    if (updated) {
+      await this.maybeResummarize(updated);
+    }
+
+    return TResponse(HttpStatusCodes.OK, true, 'Success', {
+      userMessage,
+      assistantMessage,
+      sourceChunkIds: chunks.map((c) => c.id),
+    });
+  }
+
+  // ---------- Helpers ----------
+
+  private async loadRecentHistory(
+    conversationId: string,
+  ): Promise<TMessages[]> {
+    // shortcut: ordering uses created_at and id, which can swap an exchange's two messages; add a position column before production
+    const newestFirst = await this.databaseProvider.db
+      .select()
+      .from(ConversationMessage)
+      .where(eq(ConversationMessage.conversationId, conversationId))
+      .orderBy(
+        desc(ConversationMessage.createdAt),
+        desc(ConversationMessage.id),
+      )
+      .limit(RECENT_WINDOW);
+
+    return newestFirst.reverse();
   }
 
   private async retrieveChunks(
@@ -149,46 +262,52 @@ export class AiChatService {
     projectId: string,
     question: string,
   ): Promise<TRetrievedChunks[]> {
-    try {
-      const embeddedQuestion = await this.embeddingModel.embedQuery(question);
-      const documents = await this.databaseProvider.db
-        .select({ id: DocumentProject.documentId })
-        .from(DocumentProject)
-        .where(eq(DocumentProject.projectId, projectId));
+    const embeddingStartedAt = Date.now();
+    const queryVector = await this.embeddingModel.embedQuery(question);
+    const embeddingDurationMs = Date.now() - embeddingStartedAt;
+    const vectorLiteral = JSON.stringify(queryVector);
 
-      if (!documents || documents.length === 0) {
-        throw new NotFoundException('No documents found');
-      }
+    // Documents linked to this project that are fully processed.
+    const allowedDocIds = this.databaseProvider.db
+      .select({ id: DocumentProject.documentId })
+      .from(DocumentProject)
+      .innerJoin(Document, eq(Document.id, DocumentProject.documentId))
+      .where(
+        and(
+          eq(DocumentProject.projectId, projectId),
+          eq(Document.status, DocumentStatus.PROCESSED),
+        ),
+      );
 
-      const distance = sql<number>`${DocumentChunk.embedding} <=> ${JSON.stringify(embeddedQuestion)}::vector`;
+    // Order by the expression itself so the HNSW index can be used.
+    const distance = sql<number>`${DocumentChunk.embedding} <=> ${vectorLiteral}::vector`;
 
-      const chunks = await this.databaseProvider.db
-        .select({
-          id: DocumentChunk.id,
-          chunkIndex: DocumentChunk.chunkIndex,
-          documentId: DocumentChunk.documentId,
-          headingPath: DocumentChunk.headingPath,
-          content: DocumentChunk.content,
-          distance,
-        })
-        .from(DocumentChunk)
-        .where(
-          and(
-            eq(DocumentChunk.userId, userId),
-            inArray(
-              DocumentChunk.documentId,
-              documents.map((d) => d.id),
-            ),
-          ),
-        )
-        .orderBy(distance)
-        .limit(5);
+    const retrievalStartedAt = Date.now();
+    const chunks = await this.databaseProvider.db
+      .select({
+        id: DocumentChunk.id,
+        documentId: DocumentChunk.documentId,
+        chunkIndex: DocumentChunk.chunkIndex,
+        headingPath: DocumentChunk.headingPath,
+        content: DocumentChunk.content,
+        distance,
+      })
+      .from(DocumentChunk)
+      .where(
+        and(
+          eq(DocumentChunk.userId, userId),
+          inArray(DocumentChunk.documentId, allowedDocIds),
+        ),
+      )
+      .orderBy(distance)
+      .limit(RETRIEVAL_K);
 
-      return chunks;
-    } catch (error) {
-      this.logger.error(error);
-      throw error;
-    }
+    this.logger.info('AI chat document retrieval completed', {
+      embeddingDurationMs,
+      databaseDurationMs: Date.now() - retrievalStartedAt,
+      retrievedChunkCount: chunks.length,
+    });
+    return chunks;
   }
 
   private buildContext(
@@ -201,66 +320,103 @@ export class AiChatService {
       summary: conversation.summary ?? '',
       chunks: chunks.map(({ id, headingPath, content }) => ({
         id,
-        headingPath: headingPath ?? null,
+        headingPath,
         content,
       })),
-      history: recentMessages.map(({ role, content }) => ({
-        role,
-        content,
-      })),
+      history: recentMessages.map(({ role, content }) => ({ role, content })),
       question,
     };
   }
 
-  private async generateAnswer(context: TContext) {
-    try {
-      const summarySection =
-        context.summary.trim().length > 0
-          ? `\n\nSummary of earlier conversation (background only, not a source of facts about the project):\n${context.summary}`
-          : '';
+  private async generateAnswer(context: TContext): Promise<string> {
+    const summarySection =
+      context.summary.trim().length > 0
+        ? `\n\nSummary of earlier conversation (background only, not a source of facts about the project):\n${context.summary}`
+        : '';
 
-      const system = new SystemMessage(`${SYSTEM_PROMPT}${summarySection}`);
+    const system = new SystemMessage(`${SYSTEM_PROMPT}${summarySection}`);
 
-      const referenceBlock =
-        context.chunks.length > 0
-          ? context.chunks
-              .map((chunk) => {
-                const heading = chunk.headingPath
-                  ? `Section: ${chunk.headingPath}\n`
-                  : '';
-                return `<<<CHUNK>>>\n${heading}${chunk.content}\n<<<END CHUNK>>>`;
-              })
-              .join('\n\n')
-          : 'No matching documents were found in this project for this question.';
+    const referenceBlock =
+      context.chunks.length > 0
+        ? context.chunks
+            .map((chunk) => {
+              const heading = chunk.headingPath
+                ? `Section: ${chunk.headingPath}\n`
+                : '';
+              return `<<<CHUNK>>>\n${heading}${chunk.content}\n<<<END CHUNK>>>`;
+            })
+            .join('\n\n')
+        : 'No matching documents were found in this project for this question.';
 
-      const history = context.history.map((m) =>
-        m.role === 'assistant'
-          ? new AIMessage(m.content!)
-          : new HumanMessage(m.content!),
+    const history = context.history.map((m) =>
+      m.role === 'assistant'
+        ? new AIMessage(m.content)
+        : new HumanMessage(m.content),
+    );
+
+    const finalUser = new HumanMessage(
+      `Reference material:\n${referenceBlock}\n\nQuestion: ${context.question}`,
+    );
+
+    const modelStartedAt = Date.now();
+    const response = await this.chatModel.invoke([
+      system,
+      ...history,
+      finalUser,
+    ]);
+
+    const metadata = response.response_metadata;
+    this.logger.info('AI chat model completed', {
+      modelDurationMs: Date.now() - modelStartedAt,
+      model: metadata.model,
+      doneReason: metadata.done_reason,
+      promptEvalDurationMs:
+        typeof metadata.prompt_eval_duration === 'number'
+          ? Math.round(metadata.prompt_eval_duration / 1_000_000)
+          : undefined,
+      evalDurationMs:
+        typeof metadata.eval_duration === 'number'
+          ? Math.round(metadata.eval_duration / 1_000_000)
+          : undefined,
+      promptTokenCount: response.usage_metadata?.input_tokens,
+      completionTokenCount: response.usage_metadata?.output_tokens,
+    });
+
+    const text = this.extractResponseText(response.content);
+
+    if (text.length === 0) {
+      throw new Error(
+        `Chat model returned no user-visible text (finish reason: ${String(metadata.done_reason ?? 'unknown')})`,
       );
-
-      const finalUser = new HumanMessage(
-        `Reference material:\n${referenceBlock}\n\nQuestion: ${context.question}`,
-      );
-
-      const response = await this.chatModel.invoke([
-        system,
-        ...history,
-        finalUser,
-      ]);
-
-      const text =
-        typeof response.content === 'string' ? response.content.trim() : '';
-
-      if (text.length === 0) {
-        throw new Error('Chat model returned an empty response');
-      }
-
-      return text;
-    } catch (error) {
-      this.logger.error(error);
-      throw error;
     }
+    return text;
+  }
+
+  private extractResponseText(content: unknown): string {
+    if (typeof content === 'string') {
+      return content.trim();
+    }
+    if (!Array.isArray(content)) {
+      return '';
+    }
+
+    return content
+      .flatMap((part) => {
+        if (typeof part === 'string') return [part];
+        if (
+          part &&
+          typeof part === 'object' &&
+          'type' in part &&
+          part.type === 'text' &&
+          'text' in part &&
+          typeof part.text === 'string'
+        ) {
+          return [part.text];
+        }
+        return [];
+      })
+      .join('')
+      .trim();
   }
 
   private async persistExchange(
@@ -268,10 +424,11 @@ export class AiChatService {
     question: string,
     answer: string,
     sourceChunkIds: string[],
-  ) {
-    try {
-      await this.databaseProvider.db.transaction(async (tx) => {
-        await tx.insert(ConversationMessage).values([
+  ): Promise<TMessages[]> {
+    return this.databaseProvider.db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(ConversationMessage)
+        .values([
           {
             conversationId,
             role: ConversationMessageRole.USER,
@@ -284,32 +441,33 @@ export class AiChatService {
             content: answer,
             sourceChunkIds,
           },
-        ]);
+        ])
+        .returning();
 
-        await tx
-          .update(Conversation)
-          .set({
-            updatedAt: new Date(),
-            messageCount: sql`${Conversation.messageCount} + 2`,
-          })
-          .where(eq(Conversation.id, conversationId));
-      });
-    } catch (error) {
-      this.logger.error(error);
-      throw error;
-    }
+      await tx
+        .update(Conversation)
+        .set({
+          updatedAt: new Date(),
+          messageCount: sql`${Conversation.messageCount} + 2`,
+        })
+        .where(eq(Conversation.id, conversationId));
+
+      return inserted;
+    });
   }
 
-  private async maybeResummarize(conversation: TConversation) {
+  private async maybeResummarize(conversation: TConversation): Promise<void> {
     try {
       const unsummarized =
         conversation.messageCount - conversation.summarizedThroughMessageCount;
 
       if (unsummarized <= SUMMARY_THRESHOLD) return;
 
+      // Fold everything not yet summarized, except the newest RECENT_WINDOW.
       const foldable = unsummarized - RECENT_WINDOW;
       if (foldable <= 0) return;
 
+      // shortcut: ordering uses created_at and id, which can swap an exchange's two messages; add a position column before production
       const messages = await this.databaseProvider.db
         .select()
         .from(ConversationMessage)
@@ -334,19 +492,17 @@ export class AiChatService {
         ),
       ]);
 
-      const summary =
-        typeof response.content === 'string' ? response.content.trim() : '';
+      const summary = this.extractResponseText(response.content);
       if (summary.length === 0) return;
 
-      const newThrough =
-        conversation.summarizedThroughMessageCount + messages.length;
-
+      // Conditional on the old counter, so overlapping runs cannot fold the same messages twice.
       await this.databaseProvider.db.transaction(async (tx) => {
         await tx
           .update(Conversation)
           .set({
             summary,
-            summarizedThroughMessageCount: newThrough,
+            summarizedThroughMessageCount:
+              conversation.summarizedThroughMessageCount + messages.length,
             updatedAt: new Date(),
           })
           .where(
@@ -362,68 +518,6 @@ export class AiChatService {
     } catch (error) {
       // Never rethrow: the user already has their answer, and the next send retries.
       this.logger.error(error);
-    }
-  }
-
-  public async sendMessageHandler(
-    userId: string,
-    conversationId: string,
-    query: string,
-  ) {
-    try {
-      const validConversation = await this.assertConversationOwner(
-        userId,
-        conversationId,
-      );
-
-      if (!validConversation) {
-        throw new BadRequestException('Conversation not found!');
-      }
-
-      const recentHistory = await this.databaseProvider.db
-        .select()
-        .from(ConversationMessage)
-        .where(eq(ConversationMessage.conversationId, validConversation.id))
-        .orderBy(asc(ConversationMessage.createdAt))
-        .limit(RECENT_WINDOW);
-
-      const chunks: TRetrievedChunks[] = await this.retrieveChunks(
-        userId,
-        validConversation.projectId,
-        query.trim(),
-      );
-
-      const context: TContext = await this.buildContext(
-        validConversation,
-        recentHistory,
-        chunks,
-        query.trim(),
-      );
-
-      const generatedAnswer = await this.generateAnswer(context);
-
-      await this.persistExchange(
-        validConversation.id,
-        query.trim(),
-        generatedAnswer,
-        chunks.map((c) => c.id),
-      );
-
-      const [updatedConversation] = await this.databaseProvider.db
-        .select()
-        .from(Conversation)
-        .where(eq(Conversation.id, validConversation.id))
-        .limit(1);
-
-      await this.maybeResummarize(updatedConversation);
-
-      return TResponse(HttpStatusCodes.OK, true, 'Success', {
-        userMessage: query.trim(),
-        assistantMessage: generatedAnswer,
-      });
-    } catch (error) {
-      this.logger.error(error);
-      throw error;
     }
   }
 }
