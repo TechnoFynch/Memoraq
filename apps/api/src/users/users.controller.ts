@@ -28,7 +28,7 @@ export class UsersController {
     return await this.usersService.getAllUsers();
   }
 
-  @Get('/me')
+  @Get('/users/me')
   @UseGuards(JwtAuthGuard)
   async getCurrentUser(@Req() req: Request, @Res() res: Response) {
     const user = req.user as LoggedInUser;

@@ -5,12 +5,13 @@ import { FileStorageService } from '@/file-storage/file-storage.service.js';
 import { FileProcessingJob } from '@/jobs/jobs.interface.js';
 import { DocumentProcessingService } from '@/jobs/document-processing.service.js';
 import { NoSuchKey } from '@aws-sdk/client-s3';
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject } from '@nestjs/common';
 import { UnrecoverableError } from 'bullmq';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { Logger } from 'winston';
+import { WebsocketGateway } from '@/websocket/websocket.gateway.js';
 
 @Processor(QUEUES.DOCUMENT_PROCESSING)
 export class DocumentProcessor extends WorkerHost {
@@ -26,6 +27,8 @@ export class DocumentProcessor extends WorkerHost {
 
     @Inject()
     private readonly documentProcessingService: DocumentProcessingService,
+
+    private readonly websocketGateway: WebsocketGateway,
   ) {
     super();
   }
@@ -73,8 +76,33 @@ export class DocumentProcessor extends WorkerHost {
     });
 
     if (!file) {
-      return;
+      const [current] = await this.databaseProvider.db
+        .select({ status: Document.status })
+        .from(Document)
+        .where(
+          and(
+            eq(Document.id, job.data.fileId),
+            eq(Document.userId, job.data.userId),
+          ),
+        )
+        .limit(1);
+
+      if (current?.status === DocumentStatus.PROCESSED) {
+        return { documentId: job.data.fileId, status: 'processed' };
+      }
+
+      throw new Error(
+        current
+          ? `Cannot process document ${job.data.fileId} while it is ${current.status}`
+          : `Document ${job.data.fileId} was not found for processing`,
+      );
     }
+
+    this.websocketGateway.emitDocumentUpdate(file.userId, {
+      fileId: file.id, status: 'processing', processingStage: 'parsing',
+    });
+
+    await job.updateProgress(5);
 
     let documentBuffer: Buffer;
 
@@ -94,6 +122,7 @@ export class DocumentProcessor extends WorkerHost {
 
       const byteArray = await document.transformToByteArray();
       documentBuffer = Buffer.from(byteArray);
+      await job.updateProgress(10);
     } catch (error) {
       if (error instanceof UnrecoverableError) {
         throw error;
@@ -139,6 +168,38 @@ export class DocumentProcessor extends WorkerHost {
       filename: file.name,
       mimeType: file.mimeType,
       existingTaskId: file.doclingTaskId,
+      onProgress: (progress) => job.updateProgress(progress),
+    });
+
+    await job.updateProgress(100);
+    return { documentId: file.id, status: 'parsed' };
+  }
+
+  @OnWorkerEvent('failed')
+  async onFailed(job: FileProcessingJob | undefined, error: Error) {
+    if (!job || job.attemptsMade < Number(job.opts.attempts ?? 1)) {
+      return;
+    }
+
+    await this.databaseProvider.db
+      .update(Document)
+      .set({
+        status: DocumentStatus.FAILED,
+        errorMessage: error.message,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(Document.id, job.data.fileId),
+          eq(Document.userId, job.data.userId),
+          inArray(Document.status, [
+            DocumentStatus.QUEUED,
+            DocumentStatus.PROCESSING,
+          ]),
+        ),
+      );
+    this.websocketGateway.emitDocumentUpdate(job.data.userId, {
+      fileId: job.data.fileId, status: 'failed', errorMessage: error.message,
     });
   }
 
@@ -181,5 +242,8 @@ export class DocumentProcessor extends WorkerHost {
           eq(Document.status, DocumentStatus.PROCESSING),
         ),
       );
+    this.websocketGateway.emitDocumentUpdate(userId, {
+      fileId, status: 'failed', errorMessage,
+    });
   }
 }

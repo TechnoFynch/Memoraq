@@ -20,6 +20,7 @@ import {
   formatRelativeTime,
   getFileTypeLabel,
 } from '@/lib/format';
+import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { documentsService } from '@/services/documents.service';
 import { projectsService } from '@/services/projects.service';
 import { DocumentItem, ProjectItem } from '@/types';
@@ -58,10 +59,10 @@ export default function DashboardPage() {
     } catch (err) {
       showToast({
         title: 'Unable to load dashboard data',
-        description:
-          err instanceof Error
-            ? err.message
-            : 'Ensure the backend API is running and reachable.',
+        description: getUserFacingErrorMessage(
+          err,
+          'We couldn’t load your dashboard. Please try again.',
+        ),
         variant: 'error',
       });
     } finally {

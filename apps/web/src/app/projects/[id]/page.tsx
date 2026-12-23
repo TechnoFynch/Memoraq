@@ -14,6 +14,10 @@ import { StatusIndicator } from '@/components/ui/StatusIndicator';
 import { useDocumentRealtime } from '@/contexts/DocumentRealtimeContext';
 import { useToast } from '@/contexts/ToastContext';
 import { formatFileSize, getFileTypeLabel } from '@/lib/format';
+import {
+  DOCUMENT_FAILURE_MESSAGE,
+  getUserFacingErrorMessage,
+} from '@/lib/user-facing-errors';
 import { documentsService } from '@/services/documents.service';
 import { projectsService } from '@/services/projects.service';
 import { DocumentItem, ProjectItem } from '@/types';
@@ -30,7 +34,7 @@ function documentProgress(doc: DocumentItem) {
     return { value: 100, label: 'Available for AI chat', indeterminate: false, variant: 'success' as const };
   }
   if (status === 'failed') {
-    return { value: 100, label: doc.errorMessage || 'Processing failed', indeterminate: false, variant: 'error' as const };
+    return { value: 100, label: DOCUMENT_FAILURE_MESSAGE, indeterminate: false, variant: 'error' as const };
   }
   if (status === 'uploaded' || status === 'queued') {
     return { value: 0, label: status === 'uploaded' ? 'Waiting to be queued' : 'Waiting in processing queue', indeterminate: false, variant: 'accent' as const };
@@ -150,7 +154,7 @@ export default function ProjectDetailsPage() {
       setUploadModalOpen(false);
       showToast({ title: 'Files added to project', description: `${uploadedDocs.length} uploaded file${uploadedDocs.length === 1 ? '' : 's'} linked to ${project.name}.`, variant: 'success' });
     } catch (error) {
-      showToast({ title: 'Files uploaded, but not linked', description: error instanceof Error ? error.message : 'Try linking the files from the library.', variant: 'error' });
+      showToast({ title: 'Files uploaded, but not linked', description: getUserFacingErrorMessage(error, 'We couldn’t link the files. Please try again.'), variant: 'error' });
     }
   };
 

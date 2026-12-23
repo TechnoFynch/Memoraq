@@ -17,6 +17,7 @@ import { UnrecoverableError } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { Logger } from 'winston';
+import { WebsocketGateway } from '@/websocket/websocket.gateway.js';
 
 const DEFAULT_MAX_CHUNK_CHARS = 1500;
 const DEFAULT_CHUNK_OVERLAP_CHARS = 200;
@@ -37,6 +38,8 @@ export class DocumentEmbeddingService {
 
     @Inject()
     private readonly databaseProvider: DatabaseProvider,
+
+    private readonly websocketGateway: WebsocketGateway,
 
     config: ConfigService,
   ) {
@@ -77,6 +80,7 @@ export class DocumentEmbeddingService {
       0,
       0,
     );
+    this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'processing', processingStage: 'chunking' });
 
     const chunks = this.chunkMarkdown(normalized);
     if (chunks.length === 0) {
@@ -91,10 +95,12 @@ export class DocumentEmbeddingService {
       chunks.length,
       0,
     );
+    this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'processing', processingStage: 'embedding', totalChunks: chunks.length, processedChunks: 0 });
 
-    const vectors = await this.generateEmbeddings(fileId, chunks);
+    const vectors = await this.generateEmbeddings(fileId, userId, chunks);
 
     await this.persistChunksAndProgress(fileId, userId, chunks, vectors);
+    this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'processing', processingStage: 'completed', totalChunks: chunks.length, processedChunks: chunks.length });
 
     this.logger.log(
       'info',
@@ -395,6 +401,7 @@ export class DocumentEmbeddingService {
 
   private async generateEmbeddings(
     fileId: string,
+    userId: string,
     chunks: MarkdownChunk[],
   ): Promise<number[][]> {
     const vectors: number[][] = [];
@@ -430,6 +437,10 @@ export class DocumentEmbeddingService {
         chunks.length,
         vectors.length,
       );
+      this.websocketGateway.emitDocumentUpdate(userId, {
+        fileId, status: 'processing', processingStage: 'embedding',
+        totalChunks: chunks.length, processedChunks: vectors.length,
+      });
     }
 
     return vectors;

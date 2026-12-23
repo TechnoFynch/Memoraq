@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -16,7 +17,10 @@ export class WebsocketGateway
   @WebSocketServer()
   server: Server;
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly jwtService: JwtService,
+  ) {}
 
   afterInit(server: Server) {
     server.engine.opts.cors = {
@@ -26,11 +30,37 @@ export class WebsocketGateway
     console.log('WebSocket initialized');
   }
 
-  handleConnection(client: Socket) {
-    console.log(`Client connected: ${client.id}`);
+  async handleConnection(client: Socket) {
+    const token = client.handshake.auth?.token;
+    if (typeof token !== 'string') {
+      client.disconnect(true);
+      return;
+    }
+    try {
+      const user = await this.jwtService.verifyAsync<{ id: string }>(token);
+      if (!user.id) throw new Error('Token has no user id');
+      await client.join(this.userRoom(user.id));
+    } catch {
+      client.disconnect(true);
+    }
   }
 
   handleDisconnect(client: Socket) {
     console.log(`Client disconnected: ${client.id}`);
+  }
+
+  emitDocumentUpdate(userId: string, update: {
+    fileId: string;
+    status: string;
+    processingStage?: string;
+    totalChunks?: number;
+    processedChunks?: number;
+    errorMessage?: string | null;
+  }) {
+    this.server?.to(this.userRoom(userId)).emit('document:update', update);
+  }
+
+  private userRoom(userId: string) {
+    return `user:${userId}`;
   }
 }

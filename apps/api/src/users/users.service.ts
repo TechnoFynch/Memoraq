@@ -43,9 +43,7 @@ export class UsersService {
           id: User.id,
           name: User.name,
           email: User.email,
-          isEmailVerified: User.isEmailVerified,
           createdAt: User.createdAt,
-          updatedAt: User.updatedAt,
         })
         .from(User)
         .where(eq(User.id, userId))
@@ -59,7 +57,7 @@ export class UsersService {
         );
       }
 
-      return TResponse(HttpStatusCodes.OK, true, 'Success', { user });
+      return TResponse(HttpStatusCodes.OK, true, 'Success', user);
     } catch (error) {
       this.logger.error(error);
       throw error;

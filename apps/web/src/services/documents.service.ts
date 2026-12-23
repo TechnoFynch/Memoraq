@@ -1,4 +1,4 @@
-import { apiRequest } from '@/lib/api-client';
+import { ApiClientError, apiRequest } from '@/lib/api-client';
 import { env } from '@/lib/env';
 import { getFileTypeLabel } from '@/lib/format';
 import {
@@ -114,8 +114,11 @@ export const documentsService = {
           method: 'GET',
         });
         return res.data ?? null;
-      } catch {
-        return null;
+      } catch (error) {
+        if (error instanceof ApiClientError && error.statusCode === 404) {
+          return null;
+        }
+        throw error;
       }
     }
 

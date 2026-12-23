@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useDocumentRealtime } from '@/contexts/DocumentRealtimeContext';
 import { useToast } from '@/contexts/ToastContext';
+import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { documentsService } from '@/services/documents.service';
 import {
   DocumentItem,
@@ -96,8 +97,10 @@ export default function DocumentsPage() {
     } catch (err) {
       showToast({
         title: 'Failed to load documents',
-        description:
-          err instanceof Error ? err.message : 'Unable to reach API server.',
+        description: getUserFacingErrorMessage(
+          err,
+          'We couldn’t load your documents. Please try again.',
+        ),
         variant: 'error',
       });
     } finally {
@@ -115,6 +118,14 @@ export default function DocumentsPage() {
         ...prev,
         items: prev.items.map((doc) => applyEventToDocument(doc, event)),
       }));
+      if (!['failed', 'processed'].includes(event.status)) {
+        setSelectedIds((prev) => {
+          if (!prev.has(event.fileId)) return prev;
+          const next = new Set(prev);
+          next.delete(event.fileId);
+          return next;
+        });
+      }
     });
   }, [subscribe, applyEventToDocument]);
 
@@ -129,6 +140,8 @@ export default function DocumentsPage() {
   };
 
   const toggleSelect = (id: string) => {
+    const document = result.items.find((item) => item.id === id);
+    if (!document || !['failed', 'processed'].includes(document.status)) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
@@ -141,13 +154,13 @@ export default function DocumentsPage() {
   };
 
   const toggleSelectAll = () => {
+    const eligible = result.items.filter((doc) => ['failed', 'processed'].includes(doc.status));
     const allSelected =
-      result.items.length > 0 &&
-      result.items.every((doc) => selectedIds.has(doc.id));
+      eligible.length > 0 && eligible.every((doc) => selectedIds.has(doc.id));
     if (allSelected) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(result.items.map((doc) => doc.id)));
+      setSelectedIds(new Set(eligible.map((doc) => doc.id)));
     }
   };
 
@@ -196,7 +209,10 @@ export default function DocumentsPage() {
   const handleBulkDelete = async () => {
     setActionLoading(true);
     try {
-      const ids = Array.from(selectedIds);
+      const ids = result.items
+        .filter((doc) => selectedIds.has(doc.id) && ['failed', 'processed'].includes(doc.status))
+        .map((doc) => doc.id);
+      if (ids.length === 0) return;
       await documentsService.bulkDelete(ids);
       setSelectedIds(new Set());
       setBulkDeleteOpen(false);
@@ -308,22 +324,22 @@ export default function DocumentsPage() {
             {selectedIds.size} selected
           </span>
           <div className="flex items-center gap-2">
-            <Button
+            {result.items.some((doc) => selectedIds.has(doc.id) && doc.status === 'failed') && <Button
               variant="secondary"
               size="sm"
               leftIcon={<RotateCw className="h-3.5 w-3.5" />}
               onClick={() => void handleBulkRetry()}
             >
               Retry failed
-            </Button>
-            <Button
+            </Button>}
+            {result.items.some((doc) => selectedIds.has(doc.id) && ['failed', 'processed'].includes(doc.status)) && <Button
               variant="danger"
               size="sm"
               leftIcon={<Trash2 className="h-3.5 w-3.5" />}
               onClick={() => setBulkDeleteOpen(true)}
             >
               Delete selected
-            </Button>
+            </Button>}
           </div>
         </div>
       )}

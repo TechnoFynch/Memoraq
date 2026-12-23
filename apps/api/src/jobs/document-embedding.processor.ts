@@ -8,12 +8,13 @@ import {
   ProcessedDocumentPayload,
 } from '@/jobs/jobs.interface.js';
 import { NoSuchKey } from '@aws-sdk/client-s3';
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject } from '@nestjs/common';
 import { UnrecoverableError } from 'bullmq';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { Logger } from 'winston';
+import { WebsocketGateway } from '@/websocket/websocket.gateway.js';
 
 @Processor(QUEUES.DOCUMENT_EMBEDDING)
 export class DocumentEmbeddingProcessor extends WorkerHost {
@@ -29,18 +30,42 @@ export class DocumentEmbeddingProcessor extends WorkerHost {
 
     @Inject()
     private readonly documentEmbeddingService: DocumentEmbeddingService,
+
+    private readonly websocketGateway: WebsocketGateway,
   ) {
     super();
   }
 
-  async process(job: FileEmbeddingJob): Promise<void> {
+  async process(
+    job: FileEmbeddingJob,
+  ): Promise<{ documentId: string; status: string } | void> {
     const { fileId, userId } = job.data;
     this.logger.log('info', `Received embedding job ${job.id} for ${fileId}`);
 
     const file = await this.claimParsedDocument(fileId, userId);
     if (!file) {
-      return;
+      const [current] = await this.databaseProvider.db
+        .select({ status: Document.status })
+        .from(Document)
+        .where(
+          and(eq(Document.id, fileId), eq(Document.userId, userId)),
+        )
+        .limit(1);
+
+      if (current?.status === DocumentStatus.PROCESSED) {
+        return { documentId: fileId, status: 'processed' };
+      }
+
+      throw new Error(
+        current
+          ? `Cannot embed document ${fileId} while it is ${current.status}`
+          : `Document ${fileId} was not found for embedding`,
+      );
     }
+
+    this.websocketGateway.emitDocumentUpdate(userId, {
+      fileId, status: 'processing', processingStage: 'chunking',
+    });
 
     await job.updateProgress(10);
 
@@ -64,11 +89,24 @@ export class DocumentEmbeddingProcessor extends WorkerHost {
       await job.updateProgress(90);
 
       await this.markProcessed(file.id, file.userId);
+      this.websocketGateway.emitDocumentUpdate(file.userId, {
+        fileId: file.id, status: 'processed', processingStage: 'completed',
+      });
       await job.updateProgress(100);
+      return { documentId: file.id, status: 'processed' };
     } catch (error) {
       if (error instanceof UnrecoverableError) {
         await this.markFailed(file.id, file.userId, error.message);
+        this.websocketGateway.emitDocumentUpdate(file.userId, { fileId: file.id, status: 'failed', errorMessage: error.message });
         throw error;
+      }
+
+      if (this.isPermanentEmbeddingError(error)) {
+        const message =
+          error instanceof Error ? error.message : 'Embedding request failed';
+        await this.markFailed(file.id, file.userId, message);
+        this.websocketGateway.emitDocumentUpdate(file.userId, { fileId: file.id, status: 'failed', errorMessage: message });
+        throw new UnrecoverableError(message);
       }
 
       if (this.isMissingObjectError(error)) {
@@ -77,13 +115,53 @@ export class DocumentEmbeddingProcessor extends WorkerHost {
         throw new UnrecoverableError(message);
       }
 
-      await this.revertToParsed(file.id, file.userId);
+      const maxAttempts = Number(job.opts.attempts ?? 1);
+      const isFinalAttempt = job.attemptsMade + 1 >= maxAttempts;
+      if (isFinalAttempt) {
+        const message = error instanceof Error ? error.message : 'Embedding failed';
+        await this.markFailed(
+          file.id,
+          file.userId,
+          message,
+        );
+        this.websocketGateway.emitDocumentUpdate(file.userId, { fileId: file.id, status: 'failed', errorMessage: message });
+      } else {
+        await this.revertToParsed(file.id, file.userId);
+      }
       this.logger.error(
         `Transient error embedding document ${fileId} for job ${job.id}`,
         error,
       );
       throw error;
     }
+  }
+
+  @OnWorkerEvent('failed')
+  async onFailed(job: FileEmbeddingJob | undefined, error: Error) {
+    if (!job || job.attemptsMade < Number(job.opts.attempts ?? 1)) {
+      return;
+    }
+
+    await this.databaseProvider.db
+      .update(Document)
+      .set({
+        status: DocumentStatus.FAILED,
+        errorMessage: error.message,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(Document.id, job.data.fileId),
+          eq(Document.userId, job.data.userId),
+          inArray(Document.status, [
+            DocumentStatus.PARSED,
+            DocumentStatus.PROCESSING,
+          ]),
+        ),
+      );
+    this.websocketGateway.emitDocumentUpdate(job.data.userId, {
+      fileId: job.data.fileId, status: 'failed', errorMessage: error.message,
+    });
   }
 
   private async claimParsedDocument(fileId: string, userId: string) {
@@ -235,5 +313,20 @@ export class DocumentEmbeddingProcessor extends WorkerHost {
     }
 
     return false;
+  }
+
+  private isPermanentEmbeddingError(error: unknown): boolean {
+    if (!error || typeof error !== 'object') {
+      return false;
+    }
+
+    const statusCode = (error as { status_code?: unknown }).status_code;
+    return (
+      typeof statusCode === 'number' &&
+      statusCode >= 400 &&
+      statusCode < 500 &&
+      statusCode !== 408 &&
+      statusCode !== 429
+    );
   }
 }

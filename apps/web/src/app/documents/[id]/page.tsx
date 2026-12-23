@@ -15,6 +15,10 @@ import {
 import { useDocumentRealtime } from '@/contexts/DocumentRealtimeContext';
 import { useToast } from '@/contexts/ToastContext';
 import {
+  DOCUMENT_FAILURE_MESSAGE,
+  getUserFacingErrorMessage,
+} from '@/lib/user-facing-errors';
+import {
   formatDateTime,
   formatFileSize,
   getFileTypeLabel,
@@ -63,10 +67,19 @@ export default function DocumentDetailsPage() {
     try {
       const found = await documentsService.getById(params.id);
       setDoc(found);
+    } catch (error) {
+      showToast({
+        title: 'Unable to load document',
+        description: getUserFacingErrorMessage(
+          error,
+          'We couldn’t load this document. Please try again.',
+        ),
+        variant: 'error',
+      });
     } finally {
       setLoading(false);
     }
-  }, [params.id]);
+  }, [params.id, showToast]);
 
   useEffect(() => {
     void loadDocument();
@@ -93,6 +106,15 @@ export default function DocumentDetailsPage() {
         description: `${doc.name} has been queued for another attempt.`,
         variant: 'info',
       });
+    } catch (error) {
+      showToast({
+        title: 'Unable to retry document',
+        description: getUserFacingErrorMessage(
+          error,
+          'We couldn’t retry this document. Please try again.',
+        ),
+        variant: 'error',
+      });
     } finally {
       setRetrying(false);
     }
@@ -111,6 +133,15 @@ export default function DocumentDetailsPage() {
         variant: 'success',
       });
       router.push('/documents');
+    } catch (error) {
+      showToast({
+        title: 'Unable to delete document',
+        description: getUserFacingErrorMessage(
+          error,
+          'We couldn’t delete this document. Please try again.',
+        ),
+        variant: 'error',
+      });
     } finally {
       setDeleting(false);
     }
@@ -146,11 +177,14 @@ export default function DocumentDetailsPage() {
   }
 
   const stage = doc.progress.processingStage;
+  const stageLabel = doc.status === 'failed' ? 'Failed' : getStageLabel(stage);
   const activeStageIndex = STAGES.indexOf(stage);
   const isParsing = stage === 'parsing' && doc.status === 'processing';
   const hasChunks = doc.progress.totalChunks > 0;
   const progressPercent =
-    stage === 'completed'
+    doc.status === 'failed'
+      ? 0
+      : stage === 'completed'
       ? 100
       : stage === 'embedding' && hasChunks
         ? Math.round((doc.progress.processedChunks / doc.progress.totalChunks) * 100)
@@ -184,13 +218,13 @@ export default function DocumentDetailsPage() {
                 Retry Processing
               </Button>
             )}
-            <Button
+            {(doc.status === 'processed' || doc.status === 'failed') && <Button
               variant="danger"
               leftIcon={<Trash2 className="h-4 w-4" />}
               onClick={() => setDeleteOpen(true)}
             >
               Delete
-            </Button>
+            </Button>}
           </>
         }
       />
@@ -199,7 +233,7 @@ export default function DocumentDetailsPage() {
         {/* Left 2 Columns: Pipeline Status & Output */}
         <div className="space-y-6 lg:col-span-2">
           {/* Error Banner */}
-          {doc.status === 'failed' && doc.errorMessage && (
+          {doc.status === 'failed' && (
             <div className="flex items-start gap-3 rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 p-4">
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#FB7185]" />
               <div>
@@ -207,7 +241,7 @@ export default function DocumentDetailsPage() {
                   Processing Failed
                 </h2>
                 <p className="mt-1 text-sm text-[#F5F5FA]/90">
-                  {doc.errorMessage}
+                  {DOCUMENT_FAILURE_MESSAGE}
                 </p>
               </div>
             </div>
@@ -223,7 +257,7 @@ export default function DocumentDetailsPage() {
                 <p className="text-xs text-[#9299AB]">
                   Current stage:{' '}
                   <span className="font-medium text-[#F5F5FA]">
-                    {getStageLabel(stage)}
+                    {stageLabel}
                   </span>
                 </p>
               </div>
@@ -234,8 +268,7 @@ export default function DocumentDetailsPage() {
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {STAGES.map((item, idx) => {
                 const isDone =
-                  stage === 'completed' ||
-                  (activeStageIndex > idx && doc.status !== 'failed');
+                  stage === 'completed' || activeStageIndex > idx;
                 const isCurrent = stage === item && doc.status !== 'failed';
 
                 return (
@@ -273,7 +306,9 @@ export default function DocumentDetailsPage() {
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#9299AB]">
-                  {isParsing
+                  {doc.status === 'failed'
+                    ? 'Processing failed'
+                    : isParsing
                     ? 'Docling is parsing document structure (indeterminate)…'
                     : stage === 'embedding' && hasChunks
                       ? `Embedding chunks (${doc.progress.processedChunks} / ${doc.progress.totalChunks})`

@@ -27,6 +27,7 @@ import { and, eq } from 'drizzle-orm';
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Logger } from 'winston';
+import { WebsocketGateway } from '@/websocket/websocket.gateway.js';
 
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_POLL_TIMEOUT_MS = 300_000;
@@ -52,6 +53,8 @@ export class DocumentProcessingService {
     @InjectQueue(QUEUES.DOCUMENT_EMBEDDING)
     private readonly embeddingQueue: Queue,
 
+    private readonly websocketGateway: WebsocketGateway,
+
     config: ConfigService,
   ) {
     this.pollIntervalMs =
@@ -73,12 +76,15 @@ export class DocumentProcessingService {
 
     try {
       await this.upsertParsingProgress(fileId);
+      this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'processing', processingStage: 'parsing' });
+      await input.onProgress?.(12);
 
       let taskId = input.existingTaskId ?? null;
 
       if (!taskId) {
         taskId = await this.submitDoclingTask(input);
         await this.persistTaskId(fileId, userId, taskId);
+        await input.onProgress?.(18);
       } else {
         this.logger.log(
           'info',
@@ -86,9 +92,10 @@ export class DocumentProcessingService {
         );
       }
 
-      await this.pollDoclingTask(taskId);
+      await this.pollDoclingTask(taskId, input.onProgress);
 
       const { markdown, json } = await this.fetchAndValidateResult(taskId);
+      await input.onProgress?.(76);
       const processedAt = new Date();
       const storageKey = this.buildProcessedStorageKey(userId, fileId);
 
@@ -100,9 +107,12 @@ export class DocumentProcessingService {
         json,
         processedAt: processedAt.toISOString(),
       });
+      await input.onProgress?.(87);
 
       await this.enqueueEmbeddingJob(fileId, userId);
       await this.markParsed(fileId, userId, storageKey);
+      this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'parsed', processingStage: 'chunking' });
+      await input.onProgress?.(98);
 
       return {
         taskId,
@@ -116,6 +126,7 @@ export class DocumentProcessingService {
     } catch (error) {
       if (error instanceof UnrecoverableError) {
         await this.markFailed(fileId, userId, error.message);
+        this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'failed', errorMessage: error.message });
         throw error;
       }
 
@@ -123,6 +134,7 @@ export class DocumentProcessingService {
         const message =
           error instanceof Error ? error.message : 'Document conversion failed';
         await this.markFailed(fileId, userId, message);
+        this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'failed', errorMessage: message });
         throw new UnrecoverableError(message);
       }
 
@@ -165,8 +177,13 @@ export class DocumentProcessingService {
     return taskId;
   }
 
-  private async pollDoclingTask(taskId: string): Promise<void> {
+  private async pollDoclingTask(
+    taskId: string,
+    onProgress?: (percentage: number) => Promise<void>,
+  ): Promise<void> {
     const deadline = Date.now() + this.pollTimeoutMs;
+    const startedAt = Date.now();
+    let lastProgress = 18;
 
     while (Date.now() < deadline) {
       const response = await this.httpClient.get<DoclingStatusResponse>(
@@ -176,6 +193,7 @@ export class DocumentProcessingService {
       const status = response.data?.task_status?.toLowerCase();
 
       if (status === 'success' || status === 'completed') {
+        await onProgress?.(72);
         return;
       }
 
@@ -184,6 +202,15 @@ export class DocumentProcessingService {
           response.data?.error_message ||
           `Docling task ${taskId} ended with status "${status}"`;
         throw new UnrecoverableError(reason);
+      }
+
+      const estimatedProgress = Math.min(
+        70,
+        18 + Math.floor(((Date.now() - startedAt) / this.pollTimeoutMs) * 52),
+      );
+      if (estimatedProgress > lastProgress) {
+        lastProgress = estimatedProgress;
+        await onProgress?.(estimatedProgress);
       }
 
       await delay(this.pollIntervalMs);

@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { aiChatService } from '@/services/ai-chat.service';
 import { ChatConversation, ChatMessage } from '@/types';
 import { AlertCircle, ChevronRight, Loader2, MessageSquare, Plus, Send } from 'lucide-react';
@@ -58,7 +59,7 @@ export function ProjectChatPanel({
         }
       } catch (loadError) {
         if (!disposed) {
-          setError(loadError instanceof Error ? loadError.message : 'Could not load project chat.');
+          setError(getUserFacingErrorMessage(loadError, 'We couldn’t load project chat. Please try again.'));
         }
       } finally {
         if (!disposed) setLoadingConversations(false);
@@ -88,7 +89,7 @@ export function ProjectChatPanel({
       })
       .catch((loadError: unknown) => {
         if (!disposed) {
-          setError(loadError instanceof Error ? loadError.message : 'Could not load this conversation.');
+          setError(getUserFacingErrorMessage(loadError, 'We couldn’t load this conversation. Please try again.'));
         }
       })
       .finally(() => {
@@ -112,7 +113,7 @@ export function ProjectChatPanel({
       setConversations((current) => [conversation, ...current]);
       setConversationId(conversation.id);
     } catch (createError) {
-      setError(createError instanceof Error ? createError.message : 'Could not start a new chat.');
+      setError(getUserFacingErrorMessage(createError, 'We couldn’t start a new chat. Please try again.'));
     } finally {
       setCreatingConversation(false);
     }
@@ -140,7 +141,7 @@ export function ProjectChatPanel({
       setPendingQuestion(null);
     } catch (sendError) {
       setPendingQuestion(null);
-      setError(sendError instanceof Error ? sendError.message : 'Could not get an answer. Please try again.');
+      setError(getUserFacingErrorMessage(sendError, 'We couldn’t get an answer. Please try again.'));
     } finally {
       setSending(false);
     }

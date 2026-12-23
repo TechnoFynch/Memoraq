@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { useToast } from '@/contexts/ToastContext';
+import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { formatFileSize } from '@/lib/format';
 import { uploadService } from '@/services/upload.service';
 import { DocumentItem, QueuedUploadFile } from '@/types';
@@ -219,8 +220,10 @@ export function FileUploadZone({ onUploadComplete }: FileUploadZoneProps) {
                 ? {
                     ...q,
                     status: 'error',
-                    error:
-                      err instanceof Error ? err.message : 'Upload failed',
+                    error: getUserFacingErrorMessage(
+                      err,
+                      'We couldn’t upload this file. Please try again.',
+                    ),
                   }
                 : q,
             ),

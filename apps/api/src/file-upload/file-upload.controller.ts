@@ -1,7 +1,10 @@
 import {
   Controller,
+  Delete,
   Get,
   Post,
+  Param,
+  ParseUUIDPipe,
   Query,
   Req,
   Res,
@@ -30,6 +33,54 @@ export class FileUploadController {
     const { code, result } = await this.fileUploadService.listDocuments(
       user,
       query,
+    );
+
+    return res.status(code).json({ statusCode: code, ...result });
+  }
+
+  @Get(':id')
+  @UseGuards(JwtAuthGuard)
+  async getDocumentById(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.fileUploadService.getDocumentById(
+      id,
+      user,
+    );
+
+    return res.status(code).json({ statusCode: code, ...result });
+  }
+
+  @Post(':id/retry')
+  @UseGuards(JwtAuthGuard)
+  async retryDocument(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.fileUploadService.retryDocument(
+      id,
+      user,
+    );
+
+    return res.status(code).json({ statusCode: code, ...result });
+  }
+
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard)
+  async deleteDocument(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.fileUploadService.deleteDocument(
+      id,
+      user,
     );
 
     return res.status(code).json({ statusCode: code, ...result });
