@@ -30,7 +30,6 @@ class WebSocketService {
 
     const socket = io(env.wsBaseUrl, {
       auth: token ? { token } : undefined,
-      withCredentials: true,
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionDelay: 1000,

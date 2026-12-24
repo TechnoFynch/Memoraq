@@ -168,7 +168,7 @@ export default function ProjectDetailsPage() {
     <AppShell>
       <PageHeader title={project.name} description={project.description ?? 'Documents linked from your Memoraq Document Library'} breadcrumb={<Link href="/projects" className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9299AB] hover:text-[#F5F5FA]"><ArrowLeft className="h-3.5 w-3.5" /><span>Back to Projects</span></Link>} actions={<Button variant="primary" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setAddModalOpen(true)}>Add Library Documents</Button>} />
 
-      <div className={`grid min-h-[calc(100dvh-13rem)] items-stretch gap-4 ${collapsed.chat ? 'lg:grid-cols-[minmax(0,1fr)_56px]' : 'lg:grid-cols-[minmax(280px,0.36fr)_minmax(0,0.64fr)]'}`}>
+      <div className={`relative grid min-h-[calc(100dvh-13rem)] items-stretch gap-4 ${collapsed.chat ? 'lg:grid-cols-[minmax(0,1fr)_56px]' : 'lg:grid-cols-[minmax(280px,0.36fr)_minmax(0,0.64fr)]'}`}>
         <div className="flex min-h-0 flex-col gap-4">
         <section className={`${panelClass} shrink-0`} aria-label="Document Library">
           <div className="flex h-12 items-center justify-between border-b border-[#2B3142] px-4"><h2 className={`text-sm font-semibold ${collapsed.library ? 'lg:hidden' : ''}`}>Document Library</h2><button aria-label={collapsed.library ? 'Expand document library' : 'Collapse document library'} onClick={() => togglePanel('library')} className="rounded-md p-1.5 text-[#9299AB] hover:bg-[#22283A] hover:text-white"><ChevronRight className={`h-4 w-4 transition-transform ${collapsed.library ? '' : 'rotate-180'}`} /></button></div>

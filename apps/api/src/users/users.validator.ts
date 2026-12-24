@@ -21,7 +21,6 @@ export type RegisterUserPayload = z.infer<typeof RegisterUserSchema>;
 export const LoginUserSchema = z.object({
   email: z.email(),
   password: z.string().min(1),
-  rememberMe: z.boolean().optional(),
 });
 
 export const EmailOnlySchema = z.object({ email: z.email() });

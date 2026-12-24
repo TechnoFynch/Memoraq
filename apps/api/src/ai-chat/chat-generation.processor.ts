@@ -18,12 +18,32 @@ export class ChatGenerationProcessor extends WorkerHost {
   }
 
   async process(job: Job<ChatGenerationData>) {
-    return this.aiChatService.processMessageHandler(
-      job.data.userId,
-      job.data.conversationId,
-      job.data.query,
-      job.data.documentIds,
-      (stage, percent) => job.updateProgress({ stage, percent }),
-    );
+    const controller = new AbortController();
+    const checkCancellation = async () => {
+      if (await this.aiChatService.isChatJobCancelled(String(job.id))) controller.abort();
+    };
+    const timer = setInterval(() => void checkCancellation(), 300);
+    timer.unref?.();
+    try {
+      await checkCancellation();
+      return await this.aiChatService.processMessageHandler(
+        job.data.userId,
+        job.data.conversationId,
+        job.data.query,
+        job.data.documentIds,
+        (stage, percent) => job.updateProgress({ stage, percent }),
+        controller.signal,
+      );
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+      return this.aiChatService.persistInterruptedExchange(
+        job.data.userId,
+        job.data.conversationId,
+        job.data.query,
+      );
+    } finally {
+      clearInterval(timer);
+      await this.aiChatService.clearChatJobCancellation(String(job.id)).catch(() => undefined);
+    }
   }
 }

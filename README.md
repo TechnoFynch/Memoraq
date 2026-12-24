@@ -65,6 +65,7 @@ Before first upload, create a bucket named `memoraq` in the RustFS console at <h
 Open <http://localhost:3000>. The API listens on port 3001 and serves routes under `/api/v1`.
 
 New accounts need email verification. Open the Mailpit inbox at <http://localhost:8025> to use verification and password reset links during local development.
+Login JWTs are persisted in browser local storage and restored into application state after a page reload.
 
 The migration enables the PostgreSQL `vector` extension before creating the embeddings table. The configured PostgreSQL image (`pgvector/pgvector:pg17`) includes that extension.
 

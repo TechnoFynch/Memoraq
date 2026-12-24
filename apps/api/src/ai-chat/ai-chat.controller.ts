@@ -93,6 +93,13 @@ export class AiChatController {
     return res.status(code).json(result);
   }
 
+  @Post('conversations/:conversationId/jobs/:jobId/cancel')
+  async cancelMessageJob(@Req() req: Request, @Res() res: Response, @Param('conversationId', ParseUUIDPipe) conversationId: string, @Param('jobId') jobId: string) {
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.aiChatService.cancelMessageJob(user.id, conversationId, jobId);
+    return res.status(code).json(result);
+  }
+
   @Delete('conversations/:conversationId')
   async deleteConversation(
     @Req() req: Request,

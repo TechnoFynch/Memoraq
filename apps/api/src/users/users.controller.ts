@@ -1,4 +1,3 @@
-import { ACCESS_TOKEN_COOKIE } from '@/common/constants/auth.constants.js';
 import { AuthRateLimitGuard } from '@/common/guards/auth-rate-limit.guard.js';
 import { JwtAuthGuard } from '@/common/guards/auth.guard.js';
 import type { LoggedInUser } from '@/users/users.validator.js';
@@ -25,11 +24,7 @@ import type { Request, Response } from 'express';
 
 @Controller('/')
 export class UsersController {
-  private readonly cookieSecure: boolean;
-
-  constructor(private readonly usersService: UsersService) {
-    this.cookieSecure = process.env.NODE_ENV === 'production';
-  }
+  constructor(private readonly usersService: UsersService) {}
 
   @Get('/users/me')
   @UseGuards(JwtAuthGuard)
@@ -64,36 +59,7 @@ export class UsersController {
   async loginUser(@Body() payload: unknown, @Res() res: Response) {
     const parsed = LoginUserSchema.parse(payload);
     const { code, result } = await this.usersService.login(parsed);
-    const loginData = result.data as
-      | { user: unknown; token: string }
-      | undefined;
-
-    if (code === 200 && loginData?.token) {
-      res.cookie(ACCESS_TOKEN_COOKIE, loginData.token, {
-        httpOnly: true,
-        secure: this.cookieSecure,
-        sameSite: 'strict',
-        path: '/',
-        ...(parsed.rememberMe ? { maxAge: 7 * 24 * 60 * 60 * 1000 } : {}),
-      });
-      return res.status(code).json({
-        statusCode: code,
-        ...result,
-        data: { user: loginData.user },
-      });
-    }
     return res.status(code).json({ statusCode: code, ...result });
-  }
-
-  @Post('/auth/logout')
-  async logout(@Res() res: Response) {
-    res.clearCookie(ACCESS_TOKEN_COOKIE, {
-      httpOnly: true,
-      secure: this.cookieSecure,
-      sameSite: 'strict',
-      path: '/',
-    });
-    return res.status(204).send();
   }
 
   @Post('/auth/verify-email')

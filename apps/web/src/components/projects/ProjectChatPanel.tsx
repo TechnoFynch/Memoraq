@@ -5,7 +5,7 @@ import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { aiChatService } from '@/services/ai-chat.service';
 import { documentsService } from '@/services/documents.service';
 import { ChatConversation, ChatMessage, DocumentItem } from '@/types';
-import { AlertCircle, ChevronRight, Download, FileText, Loader2, MessageSquare, Plus, Send } from 'lucide-react';
+import { AlertCircle, BookOpen, ChevronRight, Download, FileText, Loader2, MessageSquare, Plus, Send, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 
@@ -44,8 +44,19 @@ export function ProjectChatPanel({
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [pendingStage, setPendingStage] = useState('Submitting your request');
   const [pendingPercent, setPendingPercent] = useState(0);
+  const [pendingJobId, setPendingJobId] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [sourceMessage, setSourceMessage] = useState<ChatMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const activeJobRef = useRef<{ conversationId: string; jobId: string } | null>(null);
+
+  useEffect(() => {
+    if (!sourceMessage) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setSourceMessage(null); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sourceMessage]);
 
   useEffect(() => {
     let disposed = false;
@@ -80,6 +91,7 @@ export function ProjectChatPanel({
   }, [projectId]);
 
   useEffect(() => {
+    setSourceMessage(null);
     if (!conversationId) {
       setMessages([]);
       return;
@@ -138,6 +150,8 @@ export function ProjectChatPanel({
     setError(null);
     try {
       const { jobId } = await aiChatService.sendMessage(conversationId, question, selectedDocuments.map((document) => document.id));
+      activeJobRef.current = { conversationId, jobId };
+      setPendingJobId(jobId);
       let result: Awaited<ReturnType<typeof aiChatService.getMessageJob>>['result'];
       while (!result) {
         await new Promise((resolve) => window.setTimeout(resolve, 1500));
@@ -168,11 +182,29 @@ export function ProjectChatPanel({
       setMentionOpen(false);
       setPendingQuestion(null);
       setPendingPercent(100);
+      setPendingJobId(null);
+      setCancelling(false);
     } catch (sendError) {
       setPendingQuestion(null);
       setError(getUserFacingErrorMessage(sendError, 'We couldn’t get an answer. Please try again.'));
     } finally {
       setSending(false);
+      activeJobRef.current = null;
+      setPendingJobId(null);
+      setCancelling(false);
+    }
+  };
+
+  const stopRequest = async () => {
+    const active = activeJobRef.current;
+    if (!active || cancelling) return;
+    setCancelling(true);
+    setPendingStage('Stopping request…');
+    try {
+      await aiChatService.cancelMessageJob(active.conversationId, active.jobId);
+    } catch (cancelError) {
+      setCancelling(false);
+      setError(getUserFacingErrorMessage(cancelError, 'We couldn’t stop this request.'));
     }
   };
 
@@ -210,7 +242,7 @@ export function ProjectChatPanel({
     }
   };
 
-  return (
+  return <>
     <section className={`${panelClass} flex min-h-[480px] flex-col lg:min-h-0`} aria-label="AI Chat">
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[#2B3142] px-4">
         <div className={`flex min-w-0 items-center gap-2 ${collapsed ? 'lg:hidden' : ''}`}>
@@ -258,12 +290,12 @@ export function ProjectChatPanel({
                 <p className={`text-[10px] font-semibold uppercase tracking-wide ${message.role === 'user' ? 'text-[#C5B7FF]' : 'text-[#A995FF]'}`}>{message.role === 'user' ? 'You' : 'AI assistant'}</p>
                 <p className="mt-1.5 whitespace-pre-wrap text-xs leading-5 text-[#E1E3EB]">{message.content}</p>
                 {message.role === 'assistant' && message.generatedFile && <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#55448D] bg-[#2A2340]/70 px-3 py-2 text-[11px] font-medium text-[#D7CEFF]"><FileText className="h-4 w-4 shrink-0" /><Link href={`/documents/${message.generatedFile.id}`} className="min-w-0 truncate hover:underline">{message.generatedFile.name}</Link><button type="button" onClick={() => void downloadGeneratedFile(message.generatedFile!.id, message.generatedFile!.name)} className="ml-auto inline-flex shrink-0 items-center gap-1 text-[10px] text-[#B8A8FF] hover:text-white"><Download className="h-3 w-3" /> Download</button></div>}
-                {message.role === 'assistant' && message.sources && message.sources.length > 0 && <div className="mt-3 border-t border-[#343B4D] pt-2"><p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#9299AB]">Sources</p><ul className="space-y-1.5">{message.sources.map((source) => <li key={source.id}><Link href={`/documents/${source.documentId}`} className="text-[11px] font-medium text-[#B8A8FF] hover:underline">{source.documentName}{source.headingPath ? ` · ${source.headingPath}` : ''}</Link><p className="mt-0.5 line-clamp-3 whitespace-pre-wrap text-[10px] leading-4 text-[#9299AB]">{source.content}</p></li>)}</ul></div>}
+                {message.role === 'assistant' && message.sources && message.sources.length > 0 && <button type="button" onClick={() => setSourceMessage(message)} className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-[#3B4359] px-2 py-1.5 text-[10px] font-medium text-[#C7B9FF] hover:border-[#7663C7] hover:bg-[#26213A]" aria-label={`View ${message.sources.length} sources`}><BookOpen className="h-3.5 w-3.5" /> View sources <span className="text-[#9299AB]">({message.sources.length})</span></button>}
               </article>
             ))}
             {pendingQuestion && <>
               <article className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm border border-[#55448D] bg-[#2A2340] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#C5B7FF]">You</p><p className="mt-1.5 whitespace-pre-wrap text-xs leading-5 text-[#E1E3EB]">{pendingQuestion}</p></article>
-              <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-lg border border-[#55448D]/50 bg-[#2A2340]/40 px-3 py-2 text-xs text-[#D7CEFF]"><Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" /><div><p className="font-medium">{pendingStage}{pendingPercent > 0 ? ` · ${pendingPercent}%` : ''}</p><p className="mt-0.5 text-[10px] text-[#B9B0D9]">Long requests can take a few minutes. Memoraq is still working on it.</p></div></div>
+              <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-lg border border-[#55448D]/50 bg-[#2A2340]/40 px-3 py-2 text-xs text-[#D7CEFF]"><Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" /><div className="min-w-0 flex-1"><p className="font-medium">{pendingStage}{pendingPercent > 0 ? ` · ${pendingPercent}%` : ''}</p><p className="mt-0.5 text-[10px] text-[#B9B0D9]">Long requests can take a few minutes. Memoraq is still working on it.</p></div>{pendingJobId && <button type="button" onClick={() => void stopRequest()} disabled={cancelling} className="shrink-0 rounded-md border border-[#675A91] px-2 py-1 text-[10px] font-semibold hover:bg-[#3A3155] disabled:opacity-60">{cancelling ? 'Stopping…' : 'Stop'}</button>}</div>
             </>}
             <div ref={messagesEndRef} />
           </div>
@@ -296,5 +328,11 @@ export function ProjectChatPanel({
         </div>
       </>}
     </section>
-  );
+    {sourceMessage?.sources && <div className="absolute inset-0 z-[60] rounded-xl bg-black/45" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSourceMessage(null); }}>
+      <aside role="dialog" aria-modal="true" aria-label="Message sources" className="absolute inset-y-0 right-0 flex h-full w-full max-w-md flex-col overflow-hidden rounded-xl border border-[#2B3142] bg-[#151A26] shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#2B3142] px-4"><div><h2 className="text-sm font-semibold text-[#F5F5FA]">Sources</h2><p className="text-[10px] text-[#9299AB]">{sourceMessage.sources.length} passages used for this answer</p></div><button type="button" onClick={() => setSourceMessage(null)} aria-label="Close sources" className="rounded-md p-1.5 text-[#9299AB] hover:bg-[#22283A] hover:text-white"><X className="h-4 w-4" /></button></header>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">{sourceMessage.sources.map((source, index) => <article key={`${source.id}-${index}`} className="rounded-lg border border-[#343B4D] bg-[#1B2030] p-3"><Link onClick={() => setSourceMessage(null)} href={`/documents/${source.documentId}`} className="text-xs font-semibold text-[#B8A8FF] hover:underline">{source.documentName}{source.headingPath ? ` · ${source.headingPath}` : ''}</Link><p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-[#C4C9D6]">{source.content}</p></article>)}</div>
+      </aside>
+    </div>}
+  </>;
 }

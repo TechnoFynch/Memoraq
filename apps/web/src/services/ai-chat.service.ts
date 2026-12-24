@@ -72,6 +72,10 @@ export const aiChatService = {
     return response.data;
   },
 
+  async cancelMessageJob(conversationId: string, jobId: string): Promise<void> {
+    await apiRequest(`/conversations/${conversationId}/jobs/${jobId}/cancel`, { method: 'POST' });
+  },
+
   async deleteConversation(conversationId: string): Promise<void> {
     await apiRequest(`/conversations/${conversationId}`, { method: 'DELETE' });
   },

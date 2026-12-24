@@ -3,7 +3,6 @@ import {
   clearAccessToken,
   getAccessToken,
   getStoredUser,
-  setAccessToken,
   setStoredUser,
 } from '@/lib/auth';
 import { env } from '@/lib/env';
@@ -13,7 +12,6 @@ import { ApiResponse, User } from '@/types';
 export interface LoginPayload {
   email: string;
   password: string;
-  rememberMe?: boolean;
 }
 
 export interface RegisterPayload {
@@ -41,7 +39,6 @@ export const authService = {
             : payload.email.split('@')[0] || 'Memoraq User',
       };
       const token = `mock_jwt_${btoa(payload.email)}`;
-      setAccessToken(token, payload.rememberMe ?? true);
       setStoredUser(user);
       return {
         statusCode: 200,
@@ -51,18 +48,20 @@ export const authService = {
       };
     }
 
-    const res = await apiRequest<AuthResponseData>('/auth/login', {
+    const res = await apiRequest<AuthResponseData & { token?: string }>('/auth/login', {
       method: 'POST',
       body: {
         email: payload.email,
         password: payload.password,
-        rememberMe: payload.rememberMe ?? true,
       },
       skipAuth: true,
     });
-    if (!res.data?.user) throw new Error('The API login response did not include a user.');
+    const accessToken = res.data?.accessToken ?? res.data?.token;
+    if (!res.data?.user || !accessToken) {
+      throw new Error('The API login response did not include a user and token.');
+    }
     setStoredUser(res.data.user);
-    return res;
+    return { ...res, data: { user: res.data.user, accessToken } };
   },
 
   async register(
@@ -77,7 +76,6 @@ export const authService = {
         createdAt: new Date().toISOString(),
       };
       const token = `mock_jwt_${btoa(payload.email)}`;
-      setAccessToken(token, true);
       setStoredUser(user);
       return {
         statusCode: 201,
@@ -137,11 +135,11 @@ export const authService = {
     const cached = getStoredUser();
 
     if (env.useMockApi) {
-      if (!token) {
-        return null;
-      }
+      if (!token) return null;
       return cached ?? MOCK_DEMO_USER;
     }
+
+    if (!token) return null;
 
     try {
       const res = await apiRequest<User>('/users/me', { method: 'GET' });
@@ -169,13 +167,6 @@ export const authService = {
   },
 
   async logout(): Promise<void> {
-    if (!env.useMockApi) {
-      try {
-        await apiRequest('/auth/logout', { method: 'POST', skipAuth: true });
-      } catch {
-        // Clear local state even if the server is unreachable.
-      }
-    }
     clearAccessToken();
   },
 };

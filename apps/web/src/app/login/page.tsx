@@ -18,7 +18,6 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState(env.useMockApi ? 'aarav@memoraq.ai' : '');
   const [password, setPassword] = useState(env.useMockApi ? '••••••••••••' : '');
-  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>(
     {},
@@ -45,7 +44,7 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-      await login({ email: email.trim(), password, rememberMe });
+      await login({ email: email.trim(), password });
       showToast({
         title: 'Welcome back',
         description: 'Signed in to Memoraq.',
@@ -122,17 +121,7 @@ export default function LoginPage() {
             }
           />
 
-          <div className="flex items-center justify-between text-xs">
-            <label className="inline-flex items-center gap-2 text-[#9299AB] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={rememberMe}
-                onChange={(e) => setRememberMe(e.target.checked)}
-                className="h-4 w-4 rounded border-[#2B3142] bg-[#141824] accent-[#8B6CFF] cursor-pointer"
-              />
-              <span>Remember me</span>
-            </label>
-
+          <div className="flex items-center justify-end text-xs">
             <Link
               href="/forgot-password"
               className="font-medium text-[#8B6CFF] hover:text-[#A68EFF]"

@@ -1,8 +1,9 @@
 import {
   CanActivate,
   ExecutionContext,
+  HttpException,
+  HttpStatus,
   Injectable,
-  TooManyRequestsException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 
@@ -37,7 +38,10 @@ export class AuthRateLimitGuard implements CanActivate {
     );
 
     if (recent.length >= rule.attempts) {
-      throw new TooManyRequestsException('Too many attempts. Please try again later.');
+      throw new HttpException(
+        'Too many attempts. Please try again later.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
 
     recent.push(now);
