@@ -54,6 +54,17 @@ export class FileUploadController {
     return res.status(code).json({ statusCode: code, ...result });
   }
 
+  @Get(':id/download')
+  @UseGuards(JwtAuthGuard)
+  async downloadDocument(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request, @Res() res: Response) {
+    const user = req.user as LoggedInUser;
+    const file = await this.fileUploadService.downloadDocument(id, user);
+    if (!file) return res.status(404).json({ success: false, message: 'Document not found' });
+    res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+    return res.status(200).send(file.buffer);
+  }
+
   @Post(':id/retry')
   @UseGuards(JwtAuthGuard)
   async retryDocument(
@@ -90,7 +101,7 @@ export class FileUploadController {
   @UseInterceptors(
     FilesInterceptor('files', 3, {
       limits: {
-        fileSize: 10 * 1024 * 1024, // 10 MB per file
+        fileSize: 50 * 1024 * 1024, // 50 MB per file
       },
     }),
   )

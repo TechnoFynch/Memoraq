@@ -9,6 +9,7 @@ import {
   jsonb,
 } from 'drizzle-orm/pg-core';
 import { Conversation } from '@/database/schema/conversation.model.js';
+import { Document } from '@/database/schema/document.model.js';
 
 export enum ConversationMessageRole {
   USER = 'user',
@@ -35,6 +36,8 @@ export const ConversationMessage = pgTable(
 
     // Chunk IDs used to produce an assistant answer; null for user messages
     sourceChunkIds: jsonb('source_chunk_ids').$type<string[]>(),
+
+    generatedDocumentId: uuid('generated_document_id').references(() => Document.id, { onDelete: 'set null' }),
 
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()

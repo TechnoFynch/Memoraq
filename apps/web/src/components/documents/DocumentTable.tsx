@@ -169,8 +169,7 @@ export function DocumentTable({
                             className="w-24"
                           />
                           <span className="text-[11px] text-[#9299AB] tabular-nums">
-                            {doc.progress.processedChunks}/
-                            {doc.progress.totalChunks} chunks
+                            {pct}% ready
                           </span>
                         </div>
                       )}

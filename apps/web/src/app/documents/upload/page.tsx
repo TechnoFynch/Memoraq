@@ -43,7 +43,7 @@ export default function DocumentUploadPage() {
     <AppShell>
       <PageHeader
         title="Upload Documents"
-        description="Files are hashed for deduplication, stored in S3/RustFS, parsed via Docling, and indexed into pgvector."
+        description="Upload files to your library so you can search and ask questions about them in project chat."
         breadcrumb={
           <Link
             href="/documents"

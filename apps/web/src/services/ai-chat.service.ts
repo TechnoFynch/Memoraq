@@ -11,6 +11,14 @@ interface SendMessageResult {
   sourceChunkIds: string[];
 }
 
+export interface ChatMessageJob {
+  jobId: string;
+  status: 'waiting' | 'active' | 'completed' | 'failed' | 'delayed' | 'unknown';
+  progress?: { stage?: string; percent?: number } | number;
+  result?: SendMessageResult;
+  error?: string;
+}
+
 export const aiChatService = {
   async listConversations(projectId: string): Promise<ChatConversation[]> {
     const response = await apiRequest<{ conversations: ChatConversation[] }>(
@@ -43,14 +51,24 @@ export const aiChatService = {
   async sendMessage(
     conversationId: string,
     query: string,
-  ): Promise<SendMessageResult> {
-    const response = await apiRequest<SendMessageResult>(
+    documentIds: string[] = [],
+  ): Promise<{ jobId: string }> {
+    const response = await apiRequest<{ jobId: string }>(
       `/conversations/${conversationId}/messages`,
-      { method: 'POST', body: { query } },
+      { method: 'POST', body: { query, documentIds } },
     );
-    if (!response.data?.assistantMessage || !response.data.userMessage) {
-      throw new Error('The server did not return the chat response.');
+    if (!response.data?.jobId) {
+      throw new Error('The server did not return the chat job.');
     }
+    return response.data;
+  },
+
+  async getMessageJob(conversationId: string, jobId: string): Promise<ChatMessageJob> {
+    const response = await apiRequest<ChatMessageJob>(
+      `/conversations/${conversationId}/jobs/${jobId}`,
+      { method: 'GET' },
+    );
+    if (!response.data) throw new Error('The server did not return the job status.');
     return response.data;
   },
 

@@ -48,6 +48,7 @@ export interface DocumentItem {
   tokenCount?: number;
   pageCount?: number;
   markdownPreview?: string;
+  markdownPreviewTruncated?: boolean;
 }
 
 export interface ProjectItem {
@@ -78,7 +79,11 @@ export interface ChatMessage {
   content: string;
   sourceChunkIds: string[] | null;
   createdAt: string;
+  sources?: ChatSource[];
+  generatedFile?: { id: string; name: string; mimeType: string };
 }
+
+export interface ChatSource { id: string; documentId: string; documentName: string; headingPath: string | null; content: string; }
 
 export interface ConversationWithMessages extends ChatConversation {
   messages: ChatMessage[];

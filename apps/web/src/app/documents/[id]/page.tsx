@@ -8,10 +8,7 @@ import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Skeleton } from '@/components/ui/Skeleton';
-import {
-  getStageLabel,
-  StatusIndicator,
-} from '@/components/ui/StatusIndicator';
+import { StatusIndicator } from '@/components/ui/StatusIndicator';
 import { useDocumentRealtime } from '@/contexts/DocumentRealtimeContext';
 import { useToast } from '@/contexts/ToastContext';
 import {
@@ -24,6 +21,7 @@ import {
   getFileTypeLabel,
 } from '@/lib/format';
 import { documentsService } from '@/services/documents.service';
+import { MarkdownPreview } from '@/components/documents/MarkdownPreview';
 import { DocumentItem, DocumentProcessingStage } from '@/types';
 import {
   AlertCircle,
@@ -32,7 +30,6 @@ import {
   Database,
   FileCode2,
   FileText,
-  Layers,
   RotateCw,
   Trash2,
 } from 'lucide-react';
@@ -102,8 +99,8 @@ export default function DocumentDetailsPage() {
         setDoc(updated);
       }
       showToast({
-        title: 'Processing re-queued',
-        description: `${doc.name} has been queued for another attempt.`,
+        title: 'Retry started',
+        description: `We’ll try preparing ${doc.name} again.`,
         variant: 'info',
       });
     } catch (error) {
@@ -177,7 +174,17 @@ export default function DocumentDetailsPage() {
   }
 
   const stage = doc.progress.processingStage;
-  const stageLabel = doc.status === 'failed' ? 'Failed' : getStageLabel(stage);
+  const stageLabel = doc.status === 'failed'
+    ? 'Failed'
+    : stage === 'parsing'
+      ? 'Reading file'
+      : stage === 'chunking'
+        ? 'Preparing text'
+        : stage === 'embedding'
+          ? 'Making searchable'
+          : stage === 'completed'
+            ? 'Ready'
+            : 'Waiting';
   const activeStageIndex = STAGES.indexOf(stage);
   const isParsing = stage === 'parsing' && doc.status === 'processing';
   const hasChunks = doc.progress.totalChunks > 0;
@@ -252,7 +259,7 @@ export default function DocumentDetailsPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-[#F5F5FA]">
-                  Processing Pipeline
+                  Document preparation
                 </h2>
                 <p className="text-xs text-[#9299AB]">
                   Current stage:{' '}
@@ -264,7 +271,7 @@ export default function DocumentDetailsPage() {
               <StatusIndicator status={doc.status} stage={stage} />
             </div>
 
-            {/* Stage Stepper */}
+          {/* Plain-language progress */}
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {STAGES.map((item, idx) => {
                 const isDone =
@@ -284,7 +291,7 @@ export default function DocumentDetailsPage() {
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-[#F5F5FA]">
-                        {getStageLabel(item)}
+                        {item === 'parsing' ? 'Reading file' : item === 'chunking' ? 'Preparing text' : item === 'embedding' ? 'Making searchable' : 'Ready'}
                       </span>
                       {isDone && (
                         <CheckCircle2 className="h-3.5 w-3.5 text-[#34D399]" />
@@ -309,12 +316,12 @@ export default function DocumentDetailsPage() {
                   {doc.status === 'failed'
                     ? 'Processing failed'
                     : isParsing
-                    ? 'Docling is parsing document structure (indeterminate)…'
+                    ? 'Reading and organizing your file…'
                     : stage === 'embedding' && hasChunks
-                      ? `Embedding chunks (${doc.progress.processedChunks} / ${doc.progress.totalChunks})`
+                      ? 'Making your document searchable…'
                       : stage === 'completed'
-                        ? 'All chunks embedded and stored in pgvector'
-                        : 'Waiting in queue'}
+                        ? 'Your document is ready to use in chat'
+                        : 'Waiting to start'}
                 </span>
                 {!isParsing && (
                   <span className="font-medium text-[#F5F5FA] tabular-nums">
@@ -336,54 +343,19 @@ export default function DocumentDetailsPage() {
             </div>
           </section>
 
-          {/* Chunk Statistics & Processed Preview */}
+          {/* Document preview */}
           <section className="rounded-xl border border-[#2B3142] bg-[#1B2030] p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-[#8B6CFF]" />
+              <FileCode2 className="h-4 w-4 text-[#8B6CFF]" />
               <h2 className="text-base font-semibold text-[#F5F5FA]">
-                Processed Output & Chunk Statistics
+                Document preview
               </h2>
             </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <MetricBox
-                label="Total Chunks"
-                value={
-                  doc.progress.totalChunks > 0
-                    ? String(doc.progress.totalChunks)
-                    : '—'
-                }
-              />
-              <MetricBox
-                label="Embedded Chunks"
-                value={
-                  doc.progress.totalChunks > 0
-                    ? `${doc.progress.processedChunks} / ${doc.progress.totalChunks}`
-                    : '—'
-                }
-              />
-              <MetricBox
-                label="Estimated Tokens"
-                value={
-                  doc.tokenCount ? doc.tokenCount.toLocaleString() : '—'
-                }
-              />
-            </div>
-
             {doc.markdownPreview ? (
-              <div className="rounded-xl border border-[#2B3142] bg-[#141824] p-4">
-                <div className="mb-2 flex items-center gap-2 text-xs font-medium text-[#9299AB]">
-                  <FileCode2 className="h-3.5 w-3.5 text-[#8B6CFF]" />
-                  <span>Normalized Markdown Preview</span>
-                </div>
-                <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-[#F5F5FA]/90">
-                  {doc.markdownPreview}
-                </pre>
-              </div>
+              <MarkdownPreview content={doc.markdownPreview} truncated={doc.markdownPreviewTruncated} />
             ) : (
               <p className="text-xs text-[#9299AB]">
-                Normalized Markdown preview will appear once Docling parsing
-                completes.
+                A preview will appear after your file has been prepared.
               </p>
             )}
           </section>
@@ -394,13 +366,13 @@ export default function DocumentDetailsPage() {
           <div className="flex items-center gap-2">
             <Database className="h-4 w-4 text-[#8B6CFF]" />
             <h2 className="text-base font-semibold text-[#F5F5FA]">
-              Document Metadata
+              About this file
             </h2>
           </div>
 
           <dl className="space-y-3 text-sm">
             <MetadataRow
-              label="File Type"
+              label="File type"
               value={
                 <Badge variant="default">
                   {getFileTypeLabel(doc.mimeType, doc.name)}
@@ -409,37 +381,13 @@ export default function DocumentDetailsPage() {
             />
             <MetadataRow label="Size" value={formatFileSize(doc.size)} />
             <MetadataRow
-              label="Uploaded"
+              label="Added"
               value={formatDateTime(doc.createdAt)}
             />
             <MetadataRow
-              label="Processed"
+              label="Ready to use"
               value={
                 doc.processedAt ? formatDateTime(doc.processedAt) : 'Pending'
-              }
-            />
-            <MetadataRow
-              label="Docling Task ID"
-              value={
-                <span className="font-mono text-xs text-[#9299AB]">
-                  {doc.doclingTaskId ?? '—'}
-                </span>
-              }
-            />
-            <MetadataRow
-              label="Content Hash"
-              value={
-                <span className="font-mono text-xs text-[#9299AB]">
-                  {doc.contentHash.slice(0, 14)}…
-                </span>
-              }
-            />
-            <MetadataRow
-              label="Storage Key"
-              value={
-                <span className="block truncate font-mono text-xs text-[#9299AB]">
-                  {doc.storageKey}
-                </span>
               }
             />
           </dl>
@@ -451,22 +399,11 @@ export default function DocumentDetailsPage() {
         onClose={() => setDeleteOpen(false)}
         onConfirm={handleDelete}
         title="Delete document?"
-        description={`"${doc.name}" and all generated chunks will be permanently deleted.`}
+        description={`"${doc.name}" and its processed search data will be permanently deleted.`}
         confirmLabel="Delete"
         loading={deleting}
       />
     </AppShell>
-  );
-}
-
-function MetricBox({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-[#2B3142] bg-[#141824] p-3.5">
-      <p className="text-xs text-[#9299AB]">{label}</p>
-      <p className="mt-1 text-lg font-semibold text-[#F5F5FA] tabular-nums">
-        {value}
-      </p>
-    </div>
   );
 }
 

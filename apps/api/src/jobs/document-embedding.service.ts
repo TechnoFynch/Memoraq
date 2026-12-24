@@ -14,7 +14,7 @@ import { OllamaEmbeddings } from '@langchain/ollama';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UnrecoverableError } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { Logger } from 'winston';
 import { WebsocketGateway } from '@/websocket/websocket.gateway.js';
@@ -74,14 +74,6 @@ export class DocumentEmbeddingService {
     const rawMarkdown = this.extractMarkdown(payload);
     const normalized = this.normalizeMarkdown(rawMarkdown);
 
-    await this.upsertProgress(
-      fileId,
-      DocumentProcessingStage.CHUNKING,
-      0,
-      0,
-    );
-    this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'processing', processingStage: 'chunking' });
-
     const chunks = this.chunkMarkdown(normalized);
     if (chunks.length === 0) {
       throw new UnrecoverableError(
@@ -89,17 +81,51 @@ export class DocumentEmbeddingService {
       );
     }
 
+    const saved = await this.loadSavedChunks(fileId, chunks);
+    const completedIndexes = new Set(saved.completedIndexes);
     await this.upsertProgress(
       fileId,
       DocumentProcessingStage.EMBEDDING,
       chunks.length,
-      0,
+      completedIndexes.size,
     );
-    this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'processing', processingStage: 'embedding', totalChunks: chunks.length, processedChunks: 0 });
+    this.websocketGateway.emitDocumentUpdate(userId, {
+      fileId,
+      status: 'processing',
+      processingStage: 'embedding',
+      totalChunks: chunks.length,
+      processedChunks: completedIndexes.size,
+    });
 
-    const vectors = await this.generateEmbeddings(fileId, userId, chunks);
+    const pendingChunks = chunks.filter((chunk) => !completedIndexes.has(chunk.chunkIndex));
+    for (let offset = 0; offset < pendingChunks.length; offset += this.embedBatchSize) {
+      const batch = pendingChunks.slice(offset, offset + this.embedBatchSize);
+      const vectors = await this.embeddings.embedDocuments(batch.map((chunk) => chunk.content));
+      this.validateVectors(fileId, batch, vectors);
+      await this.persistChunkBatch(
+        fileId,
+        userId,
+        batch,
+        vectors,
+        chunks.length,
+        completedIndexes.size + batch.length,
+      );
+      for (const chunk of batch) completedIndexes.add(chunk.chunkIndex);
+      this.websocketGateway.emitDocumentUpdate(userId, {
+        fileId,
+        status: 'processing',
+        processingStage: 'embedding',
+        totalChunks: chunks.length,
+        processedChunks: completedIndexes.size,
+      });
+    }
 
-    await this.persistChunksAndProgress(fileId, userId, chunks, vectors);
+    await this.upsertProgress(
+      fileId,
+      DocumentProcessingStage.COMPLETED,
+      chunks.length,
+      chunks.length,
+    );
     this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'processing', processingStage: 'completed', totalChunks: chunks.length, processedChunks: chunks.length });
 
     this.logger.log(
@@ -399,62 +425,48 @@ export class DocumentEmbeddingService {
     return Math.max(1, Math.ceil(text.length / 4));
   }
 
-  private async generateEmbeddings(
-    fileId: string,
-    userId: string,
-    chunks: MarkdownChunk[],
-  ): Promise<number[][]> {
-    const vectors: number[][] = [];
-
-    for (let i = 0; i < chunks.length; i += this.embedBatchSize) {
-      const batch = chunks.slice(i, i + this.embedBatchSize);
-      const batchVectors = await this.embeddings.embedDocuments(
-        batch.map((chunk) => chunk.content),
-      );
-
-      if (batchVectors.length !== batch.length) {
-        throw new Error(
-          `Embedding count mismatch for document ${fileId}: expected ${batch.length}, got ${batchVectors.length}`,
-        );
+  private async loadSavedChunks(fileId: string, chunks: MarkdownChunk[]) {
+    const rows = await this.databaseProvider.db
+      .select({ id: DocumentChunk.id, chunkIndex: DocumentChunk.chunkIndex, content: DocumentChunk.content, headingPath: DocumentChunk.headingPath, tokenCount: DocumentChunk.tokenCount })
+      .from(DocumentChunk)
+      .where(eq(DocumentChunk.documentId, fileId));
+    const expected = new Map(chunks.map((chunk) => [chunk.chunkIndex, chunk]));
+    const completedIndexes = new Set<number>();
+    const staleIds: string[] = [];
+    for (const row of rows) {
+      const chunk = expected.get(row.chunkIndex);
+      if (chunk && chunk.content === row.content && chunk.headingPath === row.headingPath && chunk.tokenCount === row.tokenCount) {
+        completedIndexes.add(row.chunkIndex);
+      } else {
+        staleIds.push(row.id);
       }
-
-      for (const vec of batchVectors) {
-        if (
-          !Array.isArray(vec) ||
-          vec.length !== this.embeddingDimensions ||
-          vec.some((v) => !Number.isFinite(v))
-        ) {
-          throw new UnrecoverableError(
-            `Invalid embedding vector dimensions for document ${fileId}: expected ${this.embeddingDimensions}, got ${Array.isArray(vec) ? vec.length : 'non-array'}`,
-          );
-        }
-        vectors.push(vec);
-      }
-
-      await this.upsertProgress(
-        fileId,
-        DocumentProcessingStage.EMBEDDING,
-        chunks.length,
-        vectors.length,
-      );
-      this.websocketGateway.emitDocumentUpdate(userId, {
-        fileId, status: 'processing', processingStage: 'embedding',
-        totalChunks: chunks.length, processedChunks: vectors.length,
-      });
     }
-
-    return vectors;
+    if (staleIds.length > 0) {
+      await this.databaseProvider.db.delete(DocumentChunk).where(inArray(DocumentChunk.id, staleIds));
+    }
+    return { completedIndexes };
   }
 
-  private async persistChunksAndProgress(
+  private validateVectors(fileId: string, chunks: MarkdownChunk[], vectors: number[][]): void {
+    if (vectors.length !== chunks.length) {
+      throw new Error(`Embedding count mismatch for document ${fileId}: expected ${chunks.length}, got ${vectors.length}`);
+    }
+    for (const vector of vectors) {
+      if (!Array.isArray(vector) || vector.length !== this.embeddingDimensions || vector.some((value) => !Number.isFinite(value))) {
+        throw new UnrecoverableError(`Invalid embedding vector dimensions for document ${fileId}: expected ${this.embeddingDimensions}, got ${Array.isArray(vector) ? vector.length : 'non-array'}`);
+      }
+    }
+  }
+
+  private async persistChunkBatch(
     fileId: string,
     userId: string,
     chunks: MarkdownChunk[],
     vectors: number[][],
+    totalChunks: number,
+    processedChunks: number,
   ): Promise<void> {
     await this.databaseProvider.db.transaction(async (tx) => {
-      await tx.delete(DocumentChunk).where(eq(DocumentChunk.documentId, fileId));
-
       await tx.insert(DocumentChunk).values(
         chunks.map((chunk, idx) => ({
           documentId: fileId,
@@ -465,14 +477,24 @@ export class DocumentEmbeddingService {
           tokenCount: chunk.tokenCount,
           embedding: vectors[idx],
         })),
-      );
+      ).onConflictDoUpdate({
+        target: [DocumentChunk.documentId, DocumentChunk.chunkIndex],
+        set: {
+          userId,
+          content: sql`excluded.content`,
+          headingPath: sql`excluded.heading_path`,
+          tokenCount: sql`excluded.token_count`,
+          embedding: sql`excluded.embedding`,
+          metadata: sql`excluded.metadata`,
+        },
+      });
 
       await tx
         .update(DocumentProgress)
         .set({
-          processingStage: DocumentProcessingStage.COMPLETED,
-          totalChunks: chunks.length,
-          processedChunks: chunks.length,
+          processingStage: DocumentProcessingStage.EMBEDDING,
+          totalChunks,
+          processedChunks,
           updatedAt: new Date(),
         })
         .where(eq(DocumentProgress.documentId, fileId));

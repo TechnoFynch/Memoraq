@@ -3,13 +3,17 @@
 import { Button } from '@/components/ui/Button';
 import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { aiChatService } from '@/services/ai-chat.service';
-import { ChatConversation, ChatMessage } from '@/types';
-import { AlertCircle, ChevronRight, Loader2, MessageSquare, Plus, Send } from 'lucide-react';
+import { documentsService } from '@/services/documents.service';
+import { ChatConversation, ChatMessage, DocumentItem } from '@/types';
+import { AlertCircle, ChevronRight, Download, FileText, Loader2, MessageSquare, Plus, Send } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 
 interface ProjectChatPanelProps {
   projectId: string;
   readyDocumentCount: number;
+  failedDocumentCount: number;
+  documents: DocumentItem[];
   totalDocumentCount: number;
   collapsed: boolean;
   onToggle: () => void;
@@ -19,6 +23,8 @@ interface ProjectChatPanelProps {
 export function ProjectChatPanel({
   projectId,
   readyDocumentCount,
+  failedDocumentCount,
+  documents,
   totalDocumentCount,
   collapsed,
   onToggle,
@@ -28,11 +34,16 @@ export function ProjectChatPanel({
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  const [selectedDocuments, setSelectedDocuments] = useState<DocumentItem[]>([]);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState('');
   const [loadingConversations, setLoadingConversations] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [creatingConversation, setCreatingConversation] = useState(false);
   const [sending, setSending] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [pendingStage, setPendingStage] = useState('Submitting your request');
+  const [pendingPercent, setPendingPercent] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -49,10 +60,6 @@ export function ProjectChatPanel({
       try {
         let items = await aiChatService.listConversations(projectId);
         if (disposed) return;
-        if (items.length === 0) {
-          const created = await aiChatService.createConversation(projectId);
-          items = [created];
-        }
         if (!disposed) {
           setConversations(items);
           setConversationId(items[0]?.id ?? null);
@@ -126,9 +133,28 @@ export function ProjectChatPanel({
 
     setSending(true);
     setPendingQuestion(question);
+    setPendingStage('Request queued');
+    setPendingPercent(0);
     setError(null);
     try {
-      const result = await aiChatService.sendMessage(conversationId, question);
+      const { jobId } = await aiChatService.sendMessage(conversationId, question, selectedDocuments.map((document) => document.id));
+      let result: Awaited<ReturnType<typeof aiChatService.getMessageJob>>['result'];
+      while (!result) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        const job = await aiChatService.getMessageJob(conversationId, jobId);
+        if (typeof job.progress === 'object' && job.progress) {
+          setPendingStage(job.progress.stage ?? 'Working on your request');
+          setPendingPercent(job.progress.percent ?? 0);
+        } else if (job.status === 'active') {
+          setPendingStage('Working on your request');
+        }
+        if (job.status === 'failed') throw new Error(job.error || 'Chat generation failed. Please try again.');
+        if (job.status === 'completed') {
+          if (!job.result) throw new Error('The chat job completed without a response.');
+          result = job.result;
+        }
+      }
+      if (!result) throw new Error('The chat job ended without a response.');
       setMessages((current) => [...current, result.userMessage, result.assistantMessage]);
       setConversations((current) =>
         current.map((conversation) =>
@@ -138,12 +164,49 @@ export function ProjectChatPanel({
         ).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()),
       );
       setInput('');
+      setSelectedDocuments([]);
+      setMentionOpen(false);
       setPendingQuestion(null);
+      setPendingPercent(100);
     } catch (sendError) {
       setPendingQuestion(null);
       setError(getUserFacingErrorMessage(sendError, 'We couldn’t get an answer. Please try again.'));
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleInputChange = (value: string) => {
+    setInput(value);
+    const mention = value.match(/(?:^|\s)@([^\s@]*)$/);
+    setMentionOpen(Boolean(mention));
+    setMentionQuery(mention?.[1] ?? '');
+  };
+
+  const chooseDocument = (document: DocumentItem) => {
+    if (document.status !== 'processed') return;
+    const mention = input.match(/(?:^|\s)@([^\s@]*)$/);
+    const replacement = `@${document.name} `;
+    const nextInput = mention ? input.slice(0, mention.index) + (mention[0].startsWith(' ') ? ' ' : '') + replacement : `${input}${replacement}`;
+    setInput(nextInput);
+    setSelectedDocuments((current) => current.some((item) => item.id === document.id) ? current : [...current, document]);
+    setMentionOpen(false);
+    setMentionQuery('');
+  };
+
+  const matchingDocuments = documents.filter((document) => document.name.toLowerCase().includes(mentionQuery.toLowerCase()));
+
+  const downloadGeneratedFile = async (id: string, name: string) => {
+    try {
+      const blob = await documentsService.download(id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = name;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (downloadError) {
+      setError(getUserFacingErrorMessage(downloadError, 'We couldn’t download the generated file.'));
     }
   };
 
@@ -180,6 +243,11 @@ export function ProjectChatPanel({
           <div className="space-y-4">
             {loadingConversations || loadingMessages ? (
               <div className="flex items-center gap-2 py-4 text-xs text-[#9299AB]"><Loader2 className="h-4 w-4 animate-spin" /> Loading conversation…</div>
+            ) : !conversationId ? (
+              <div className="rounded-xl border border-dashed border-[#3B4359] p-5 text-center">
+                <p className="text-xs text-[#9299AB]">Start a conversation when you’re ready. Your project documents will be available after processing.</p>
+                <Button className="mt-3" variant="primary" size="sm" onClick={() => void createConversation()} disabled={creatingConversation}>Start chat</Button>
+              </div>
             ) : messages.length === 0 ? (
               <div className="max-w-[92%] rounded-xl rounded-tl-sm border border-[#343B4D] bg-[#1B2030] p-3">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-[#A995FF]">AI assistant</p>
@@ -189,12 +257,13 @@ export function ProjectChatPanel({
               <article key={message.id} className={`max-w-[92%] rounded-xl border p-3 ${message.role === 'user' ? 'ml-auto rounded-tr-sm border-[#55448D] bg-[#2A2340]' : 'rounded-tl-sm border-[#343B4D] bg-[#1B2030]'}`}>
                 <p className={`text-[10px] font-semibold uppercase tracking-wide ${message.role === 'user' ? 'text-[#C5B7FF]' : 'text-[#A995FF]'}`}>{message.role === 'user' ? 'You' : 'AI assistant'}</p>
                 <p className="mt-1.5 whitespace-pre-wrap text-xs leading-5 text-[#E1E3EB]">{message.content}</p>
-                {message.role === 'assistant' && (message.sourceChunkIds?.length ?? 0) > 0 && <p className="mt-2 text-[10px] text-[#9299AB]">Used {message.sourceChunkIds?.length} document sections</p>}
+                {message.role === 'assistant' && message.generatedFile && <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#55448D] bg-[#2A2340]/70 px-3 py-2 text-[11px] font-medium text-[#D7CEFF]"><FileText className="h-4 w-4 shrink-0" /><Link href={`/documents/${message.generatedFile.id}`} className="min-w-0 truncate hover:underline">{message.generatedFile.name}</Link><button type="button" onClick={() => void downloadGeneratedFile(message.generatedFile!.id, message.generatedFile!.name)} className="ml-auto inline-flex shrink-0 items-center gap-1 text-[10px] text-[#B8A8FF] hover:text-white"><Download className="h-3 w-3" /> Download</button></div>}
+                {message.role === 'assistant' && message.sources && message.sources.length > 0 && <div className="mt-3 border-t border-[#343B4D] pt-2"><p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#9299AB]">Sources</p><ul className="space-y-1.5">{message.sources.map((source) => <li key={source.id}><Link href={`/documents/${source.documentId}`} className="text-[11px] font-medium text-[#B8A8FF] hover:underline">{source.documentName}{source.headingPath ? ` · ${source.headingPath}` : ''}</Link><p className="mt-0.5 line-clamp-3 whitespace-pre-wrap text-[10px] leading-4 text-[#9299AB]">{source.content}</p></li>)}</ul></div>}
               </article>
             ))}
             {pendingQuestion && <>
               <article className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm border border-[#55448D] bg-[#2A2340] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#C5B7FF]">You</p><p className="mt-1.5 whitespace-pre-wrap text-xs leading-5 text-[#E1E3EB]">{pendingQuestion}</p></article>
-              <div className="flex items-center gap-2 px-1 text-xs text-[#9299AB]"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Generating an answer from your project documents…</div>
+              <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-lg border border-[#55448D]/50 bg-[#2A2340]/40 px-3 py-2 text-xs text-[#D7CEFF]"><Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" /><div><p className="font-medium">{pendingStage}{pendingPercent > 0 ? ` · ${pendingPercent}%` : ''}</p><p className="mt-0.5 text-[10px] text-[#B9B0D9]">Long requests can take a few minutes. Memoraq is still working on it.</p></div></div>
             </>}
             <div ref={messagesEndRef} />
           </div>
@@ -203,21 +272,27 @@ export function ProjectChatPanel({
         <div className="shrink-0 border-t border-[#2B3142] p-4">
           {error && <div role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-rose-400/30 bg-rose-400/10 p-2.5 text-xs text-rose-200"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{error}</div>}
           {totalDocumentCount > 0 && <p className="mb-2 text-[10px] text-[#9299AB]">{readyDocumentCount} of {totalDocumentCount} linked documents ready for chat</p>}
+          {readyDocumentCount === 0 && (failedDocumentCount > 0 ? <p className="mb-2 text-xs text-rose-200">{failedDocumentCount} linked document{failedDocumentCount === 1 ? ' has' : 's have'} failed processing. Retry from the document details page before chatting.</p> : <p className="mb-2 text-xs text-amber-200">Chat becomes available once a project document finishes processing. Upload a document or wait for processing to complete.</p>)}
+          {selectedDocuments.length > 0 && <div className="mb-2 flex flex-wrap items-center gap-1.5"><span className="text-[10px] text-[#9299AB]">Only use:</span>{selectedDocuments.map((document) => <button key={document.id} type="button" onClick={() => setSelectedDocuments((current) => current.filter((item) => item.id !== document.id))} className="max-w-full truncate rounded-full border border-[#55448D] bg-[#2A2340] px-2 py-1 text-[10px] text-[#D7CEFF] hover:bg-[#392E59]" title={`Remove ${document.name} from context`}>{document.name} ×</button>)}</div>}
           <form onSubmit={(event) => void handleSubmit(event)} className="flex items-center gap-2">
-            <input
-              aria-label="Ask about project documents"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              maxLength={1000}
-              disabled={sending || loadingConversations || loadingMessages || !conversationId}
-              placeholder={conversationId ? 'Ask a question about your files…' : 'Start a chat to ask a question…'}
-              className="h-10 min-w-0 flex-1 rounded-lg border border-[#343B4D] bg-[#10131B] px-3 text-xs text-[#F5F5FA] placeholder:text-[#777F91] focus:border-[#8B6CFF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-            />
-            <Button type="submit" variant="primary" size="md" disabled={!input.trim() || sending || loadingConversations || loadingMessages || !conversationId} aria-label="Send message">
+            <div className="relative min-w-0 flex-1">
+              <input
+                aria-label="Ask about project documents"
+                value={input}
+                onChange={(event) => handleInputChange(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Escape') setMentionOpen(false); }}
+                maxLength={1000}
+                disabled={sending || loadingConversations || loadingMessages || !conversationId || readyDocumentCount === 0}
+                placeholder={conversationId ? 'Ask a question; type @ to choose files…' : 'Start a chat to ask a question…'}
+                className="h-10 w-full min-w-0 rounded-lg border border-[#343B4D] bg-[#10131B] px-3 text-xs text-[#F5F5FA] placeholder:text-[#777F91] focus:border-[#8B6CFF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              />
+              {mentionOpen && <div className="absolute bottom-full left-0 z-20 mb-2 max-h-56 w-full overflow-y-auto rounded-lg border border-[#3B4359] bg-[#151A26] p-1.5 shadow-xl"><p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#9299AB]">Use only selected files</p>{matchingDocuments.length === 0 ? <p className="px-2 py-3 text-xs text-[#9299AB]">No matching project files</p> : matchingDocuments.map((document) => <button key={document.id} type="button" disabled={document.status !== 'processed'} onClick={() => chooseDocument(document)} className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-xs text-[#E1E3EB] hover:bg-[#22283A] disabled:cursor-not-allowed disabled:opacity-50"><span className="truncate">{document.name}</span><span className="shrink-0 text-[10px] text-[#9299AB]">{document.status === 'processed' ? 'Ready' : document.status}</span></button>)}</div>}
+            </div>
+            <Button type="submit" variant="primary" size="md" disabled={!input.trim() || sending || loadingConversations || loadingMessages || !conversationId || readyDocumentCount === 0} aria-label="Send message">
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </Button>
           </form>
-          <p className="mt-2 text-[10px] text-[#777F91]">Answers use the processed documents linked to this project.</p>
+          <p className="mt-2 text-[10px] text-[#777F91]">{selectedDocuments.length ? 'The AI will answer using only the selected files.' : 'Answers use the processed documents linked to this project.'}</p>
         </div>
       </>}
     </section>

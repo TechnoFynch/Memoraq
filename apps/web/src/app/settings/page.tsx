@@ -10,30 +10,36 @@ import { useToast } from '@/contexts/ToastContext';
 import { env } from '@/lib/env';
 import { formatDate } from '@/lib/format';
 import { MOCK_DEMO_USER } from '@/lib/mock-data';
+import { authService } from '@/services/auth.service';
 import { LogOut, Moon, Shield, User as UserIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const { showToast } = useToast();
 
   const activeUser = user ?? (env.useMockApi ? MOCK_DEMO_USER : null);
   const [displayName, setDisplayName] = useState(activeUser?.name ?? '');
   const [saving, setSaving] = useState(false);
 
-  const handleSaveProfile = (e: FormEvent) => {
+  const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setTimeout(() => {
+    try {
+      await authService.updateProfile(displayName);
+      await refreshUser();
       setSaving(false);
       showToast({
         title: 'Profile updated',
         description: 'Your account preferences have been saved.',
         variant: 'success',
       });
-    }, 300);
+    } catch {
+      setSaving(false);
+      showToast({ title: 'Unable to update profile', description: 'Please try again.', variant: 'error' });
+    }
   };
 
   const handleLogout = () => {

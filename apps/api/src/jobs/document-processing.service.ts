@@ -27,6 +27,7 @@ import { and, eq } from 'drizzle-orm';
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Logger } from 'winston';
+import { extname } from 'node:path';
 import { WebsocketGateway } from '@/websocket/websocket.gateway.js';
 
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
@@ -78,6 +79,24 @@ export class DocumentProcessingService {
       await this.upsertParsingProgress(fileId);
       this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'processing', processingStage: 'parsing' });
       await input.onProgress?.(12);
+
+      if (extname(input.filename).toLowerCase() === '.json') {
+        const parsed: unknown = JSON.parse(input.buffer.toString('utf-8'));
+        const markdown = `# ${input.filename}\n\n\`\`\`json\n${JSON.stringify(parsed, null, 2)}\n\`\`\``;
+        const json = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? parsed as Record<string, unknown>
+          : { data: parsed };
+        const taskId = `native-json-${fileId}`;
+        const processedAt = new Date();
+        const storageKey = this.buildProcessedStorageKey(userId, fileId);
+        await this.storeNormalizedResult(storageKey, {
+          taskId, fileId, userId, markdown, json, processedAt: processedAt.toISOString(),
+        });
+        await this.enqueueEmbeddingJob(fileId, userId);
+        await this.markParsed(fileId, userId, storageKey);
+        this.websocketGateway.emitDocumentUpdate(userId, { fileId, status: 'parsed', processingStage: 'chunking' });
+        return { taskId, fileId, userId, markdown, json, storageKey, processedAt };
+      }
 
       let taskId = input.existingTaskId ?? null;
 
@@ -159,7 +178,7 @@ export class DocumentProcessingService {
     formData.append('files', blob, input.filename);
     formData.append('to_formats', 'md');
     formData.append('to_formats', 'json');
-    formData.append('image_export_mode', 'embedded');
+    formData.append('image_export_mode', 'placeholder');
     formData.append('do_ocr', 'true');
 
     const response = await this.httpClient.post<DoclingAsyncSubmitResponse>(

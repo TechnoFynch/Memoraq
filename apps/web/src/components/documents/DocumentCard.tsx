@@ -120,8 +120,7 @@ export function DocumentCard({
         <div className="mt-3 space-y-1">
           <ProgressBar value={pct} size="sm" />
           <p className="text-[11px] text-[#9299AB]">
-            Embedding {document.progress.processedChunks} of{' '}
-            {document.progress.totalChunks} chunks
+            Making searchable · {pct}%
           </p>
         </div>
       )}

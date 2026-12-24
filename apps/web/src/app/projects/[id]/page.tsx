@@ -37,12 +37,12 @@ function documentProgress(doc: DocumentItem) {
     return { value: 100, label: DOCUMENT_FAILURE_MESSAGE, indeterminate: false, variant: 'error' as const };
   }
   if (status === 'uploaded' || status === 'queued') {
-    return { value: 0, label: status === 'uploaded' ? 'Waiting to be queued' : 'Waiting in processing queue', indeterminate: false, variant: 'accent' as const };
+    return { value: 0, label: status === 'uploaded' ? 'Waiting to start' : 'Waiting to be prepared', indeterminate: false, variant: 'accent' as const };
   }
   if (progress.processingStage === 'embedding') {
     const total = progress.totalChunks;
     const value = total > 0 ? Math.round((progress.processedChunks / total) * 100) : 0;
-    return { value, label: `${value}% — Indexing ${progress.processedChunks} of ${total} chunks`, indeterminate: total === 0, variant: 'accent' as const };
+    return { value, label: `Making searchable · ${value}%`, indeterminate: total === 0, variant: 'accent' as const };
   }
   if (progress.processingStage === 'chunking') {
     return { value: 70, label: '70% — Splitting and indexing text', indeterminate: false, variant: 'accent' as const };
@@ -190,6 +190,8 @@ export default function ProjectDetailsPage() {
         <ProjectChatPanel
           projectId={project.id}
           readyDocumentCount={projectDocs.filter((doc) => doc.status === 'processed').length}
+          failedDocumentCount={projectDocs.filter((doc) => doc.status === 'failed').length}
+          documents={projectDocs}
           totalDocumentCount={projectDocs.length}
           collapsed={collapsed.chat}
           onToggle={() => togglePanel('chat')}

@@ -30,6 +30,7 @@ import {
   DocumentProgress,
 } from '@/database/schema/document-progress.model.js';
 import { DocumentProject } from '@/database/schema/document-project.model.js';
+import { extname } from 'node:path';
 
 interface ListDocumentsQuery {
   search?: string;
@@ -124,6 +125,7 @@ export class FileUploadService {
       ]);
 
       let markdownPreview: string | undefined;
+      let markdownPreviewTruncated = false;
       if (document.processedStorageKey) {
         try {
           const body = await this.storageService.getFile(
@@ -139,7 +141,12 @@ export class FileUploadService {
               'markdown' in payload &&
               typeof payload.markdown === 'string'
             ) {
-              markdownPreview = payload.markdown.slice(0, 20_000);
+              const safePreview = payload.markdown.replace(
+                /!\[([^\]]*)\]\(data:image\/[^;]+;base64,[^)]+\)/g,
+                (_match, alt: string) => `[Image${alt ? `: ${alt}` : ' from original file'}]`,
+              );
+              markdownPreviewTruncated = safePreview.length > 20_000;
+              markdownPreview = safePreview.slice(0, 20_000);
             }
           }
         } catch (error) {
@@ -162,11 +169,21 @@ export class FileUploadService {
         projectIds: projectRows.map((project) => project.projectId),
         tokenCount: Number(tokenRows[0]?.total ?? 0),
         markdownPreview,
+        markdownPreviewTruncated,
       });
     } catch (error) {
       this.logger.error(error);
       throw error;
     }
+  }
+
+  async downloadDocument(id: string, user: LoggedInUser) {
+    const [document] = await this.databaseProvider.db.select().from(Document)
+      .where(and(eq(Document.id, id), eq(Document.userId, user.id))).limit(1);
+    if (!document) return null;
+    const body = await this.storageService.getFile(document.storageKey);
+    if (!body) return null;
+    return { name: document.name, mimeType: document.mimeType, buffer: Buffer.from(await body.transformToByteArray()) };
   }
 
   async retryDocument(id: string, user: LoggedInUser) {
@@ -544,6 +561,16 @@ export class FileUploadService {
   async uploadFile(files: Express.Multer.File[], user: LoggedInUser) {
     if (!files?.length) {
       return TResponse(HttpStatusCodes.BAD_REQUEST, false, 'No files provided');
+    }
+
+    const allowedExtensions = new Set([
+      '.pdf', '.docx', '.doc', '.xlsx', '.xls', '.csv', '.md', '.markdown',
+      '.html', '.htm', '.json', '.png', '.jpg', '.jpeg', '.webp', '.tif',
+      '.tiff', '.bmp', '.gif', '.pptx', '.ppt', '.txt',
+    ]);
+    const unsupported = files.find((file) => !allowedExtensions.has(extname(file.originalname).toLowerCase()));
+    if (unsupported) {
+      return TResponse(HttpStatusCodes.BAD_REQUEST, false, `Unsupported file type: ${unsupported.originalname}`);
     }
 
     const existingUser = await this.userService.findByEmail(user.email);

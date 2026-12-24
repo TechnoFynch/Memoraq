@@ -42,6 +42,9 @@ import { WebsocketModule } from '@/websocket/websocket.module.js';
       {
         name: QUEUES.DOCUMENT_EMBEDDING,
       },
+      {
+        name: QUEUES.CHAT_GENERATION,
+      },
     ),
     BullBoardModule.forFeature(
       {
@@ -57,6 +60,14 @@ import { WebsocketModule } from '@/websocket/websocket.module.js';
         adapter: BullMQAdapter,
         options: {
           description: 'Document chunking and embedding',
+          readOnlyMode: true,
+        },
+      },
+      {
+        name: QUEUES.CHAT_GENERATION,
+        adapter: BullMQAdapter,
+        options: {
+          description: 'AI project chat responses and generated files',
           readOnlyMode: true,
         },
       },

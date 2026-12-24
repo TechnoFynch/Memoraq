@@ -23,8 +23,10 @@ export type TContext = {
   chunks: Pick<TRetrievedChunks, 'id' | 'headingPath' | 'content'>[];
   history: Pick<TMessages, 'role' | 'content'>[];
   question: string;
+  sourceScoped?: boolean;
 };
 
 export const UserQuerySchema = z.object({
   query: z.string().min(1).max(1000),
+  documentIds: z.array(z.uuid()).max(200).optional(),
 });

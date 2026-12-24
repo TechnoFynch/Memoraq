@@ -135,6 +135,18 @@ export const authService = {
     }
   },
 
+  async updateProfile(name: string): Promise<User> {
+    if (env.useMockApi) {
+      const updated = { ...(getStoredUser() ?? MOCK_DEMO_USER), name: name.trim() };
+      setStoredUser(updated);
+      return updated;
+    }
+    const response = await apiRequest<User>('/users/me', { method: 'PATCH', body: { name } });
+    if (!response.data) throw new Error('The server did not return the updated profile.');
+    setStoredUser(response.data);
+    return response.data;
+  },
+
   logout(): void {
     clearAccessToken();
   },

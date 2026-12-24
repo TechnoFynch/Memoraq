@@ -25,3 +25,5 @@ export type LoggedInUser = {
   id: string;
   email: string;
 };
+
+export const UpdateProfileSchema = z.object({ name: z.string().trim().min(3).max(120) });

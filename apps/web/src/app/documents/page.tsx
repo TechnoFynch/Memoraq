@@ -36,11 +36,11 @@ const STATUS_OPTIONS: Array<{ value: DocumentStatus | 'all'; label: string }> =
   [
     { value: 'all', label: 'All statuses' },
     { value: 'uploaded', label: 'Uploaded' },
-    { value: 'queued', label: 'Queued' },
-    { value: 'processing', label: 'Processing' },
-    { value: 'parsed', label: 'Parsed' },
-    { value: 'processed', label: 'Processed' },
-    { value: 'failed', label: 'Failed' },
+    { value: 'queued', label: 'Waiting' },
+    { value: 'processing', label: 'Preparing' },
+    { value: 'parsed', label: 'Almost ready' },
+    { value: 'processed', label: 'Ready' },
+    { value: 'failed', label: 'Needs attention' },
   ];
 
 const FILE_TYPE_OPTIONS = [
@@ -52,6 +52,15 @@ const FILE_TYPE_OPTIONS = [
   'MD',
   'HTML',
   'CSV',
+  'JSON',
+  'PNG',
+  'JPG',
+  'JPEG',
+  'WEBP',
+  'TIF',
+  'TIFF',
+  'BMP',
+  'GIF',
 ];
 
 export default function DocumentsPage() {
@@ -168,15 +177,15 @@ export default function DocumentsPage() {
     try {
       await documentsService.retry(id);
       showToast({
-        title: 'Re-queued for processing',
-        description: 'Document has been added back to the processing queue.',
+        title: 'Retry started',
+        description: 'We’ll try preparing this document again.',
         variant: 'info',
       });
       void loadDocuments();
     } catch {
       showToast({
         title: 'Retry failed',
-        description: 'Unable to re-queue document.',
+        description: 'Unable to retry this document.',
         variant: 'error',
       });
     }
@@ -242,7 +251,7 @@ export default function DocumentsPage() {
 
     await documentsService.bulkRetry(failedSelectedIds);
     showToast({
-      title: `Re-queued ${failedSelectedIds.length} document${
+      title: `Retrying ${failedSelectedIds.length} document${
         failedSelectedIds.length > 1 ? 's' : ''
       }`,
       variant: 'info',
@@ -272,7 +281,7 @@ export default function DocumentsPage() {
       <div className="mb-4 flex flex-col gap-3 rounded-xl border border-[#2B3142] bg-[#1B2030] p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="w-full lg:max-w-sm">
           <Input
-            placeholder="Search documents by name..."
+            placeholder="Search by filename..."
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -281,6 +290,8 @@ export default function DocumentsPage() {
             leftIcon={<Search className="h-4 w-4" />}
           />
         </div>
+
+        <p className="text-[11px] text-[#9299AB] lg:ml-2">Search matches document filenames. Searching inside document content is not available yet.</p>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <select
@@ -358,7 +369,7 @@ export default function DocumentsPage() {
           description={
             search || statusFilter !== 'all' || fileTypeFilter !== 'all'
               ? 'Try adjusting your search or filter criteria.'
-              : 'Upload your first document to begin parsing and embedding.'
+              : 'Upload your first document to search and ask questions about it in a project.'
           }
           action={
             search || statusFilter !== 'all' || fileTypeFilter !== 'all' ? (
@@ -445,7 +456,7 @@ export default function DocumentsPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title="Delete document?"
-        description={`"${deleteTarget?.name}" and its vector chunks will be permanently removed from your library and any linked projects.`}
+        description={`"${deleteTarget?.name}" will be permanently removed from your library and any linked projects.`}
         confirmLabel="Delete"
         loading={actionLoading}
       />
@@ -455,7 +466,7 @@ export default function DocumentsPage() {
         onClose={() => setBulkDeleteOpen(false)}
         onConfirm={handleBulkDelete}
         title={`Delete ${selectedIds.size} documents?`}
-        description="Selected documents and all associated vector chunks will be permanently deleted."
+        description="Selected documents will be permanently deleted from your library and linked projects."
         confirmLabel="Delete all"
         loading={actionLoading}
       />

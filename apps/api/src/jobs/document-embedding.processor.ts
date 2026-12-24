@@ -173,7 +173,7 @@ export class DocumentEmbeddingProcessor extends WorkerHost {
           and(
             eq(Document.id, fileId),
             eq(Document.userId, userId),
-            eq(Document.status, DocumentStatus.PARSED),
+            inArray(Document.status, [DocumentStatus.PARSED, DocumentStatus.PROCESSING]),
           ),
         )
         .for('update')
@@ -196,7 +196,7 @@ export class DocumentEmbeddingProcessor extends WorkerHost {
           and(
             eq(Document.id, file.id),
             eq(Document.userId, file.userId),
-            eq(Document.status, DocumentStatus.PARSED),
+            inArray(Document.status, [DocumentStatus.PARSED, DocumentStatus.PROCESSING]),
           ),
         )
         .returning();

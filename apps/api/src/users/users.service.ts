@@ -64,6 +64,12 @@ export class UsersService {
     }
   }
 
+  async updateProfile(userId: string, name: string) {
+    const [user] = await this.databaseProvider.db.update(User).set({ name, updatedAt: new Date() }).where(eq(User.id, userId)).returning({ id: User.id, name: User.name, email: User.email, createdAt: User.createdAt });
+    if (!user) return TResponse(HttpStatusCodes.NOT_FOUND, false, 'User not found');
+    return TResponse(HttpStatusCodes.OK, true, 'Profile updated', user);
+  }
+
   async registerUser(payload: RegisterUserPayload) {
     try {
       const existingUser = await this.findByEmail(payload.email);

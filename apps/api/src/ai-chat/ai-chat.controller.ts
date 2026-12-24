@@ -77,11 +77,19 @@ export class AiChatController {
   ) {
     const user = req.user as LoggedInUser;
     const parsed = UserQuerySchema.parse(body);
-    const { code, result } = await this.aiChatService.sendMessageHandler(
+    const { code, result } = await this.aiChatService.enqueueMessage(
       user.id,
       conversationId,
       parsed.query,
+      parsed.documentIds ?? [],
     );
+    return res.status(code).json(result);
+  }
+
+  @Get('conversations/:conversationId/jobs/:jobId')
+  async getMessageJob(@Req() req: Request, @Res() res: Response, @Param('conversationId', ParseUUIDPipe) conversationId: string, @Param('jobId') jobId: string) {
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.aiChatService.getMessageJob(user.id, conversationId, jobId);
     return res.status(code).json(result);
   }
 
