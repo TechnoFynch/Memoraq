@@ -19,6 +19,7 @@ export interface User {
   email: string;
   role?: string;
   createdAt: string;
+  isEmailVerified?: boolean;
 }
 
 export interface DocumentProgressInfo {

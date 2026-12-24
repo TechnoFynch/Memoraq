@@ -11,6 +11,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { Logger } from 'winston';
+import type { Readable } from 'node:stream';
 
 @Injectable()
 export class FileStorageService {
@@ -30,8 +31,9 @@ export class FileStorageService {
 
   async uploadFile(
     key: string,
-    body: Buffer,
+    body: Buffer | Readable,
     contentType: string,
+    contentLength?: number,
   ): Promise<string> {
     try {
       const command = new PutObjectCommand({
@@ -39,6 +41,7 @@ export class FileStorageService {
         Key: key,
         Body: body,
         ContentType: contentType,
+        ...(contentLength === undefined ? {} : { ContentLength: contentLength }),
       });
 
       const result = await this.s3Client.send(command);

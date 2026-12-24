@@ -90,7 +90,18 @@ CREATE TABLE "users" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "auth_tokens" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	"user_id" uuid NOT NULL,
+	"token_hash" varchar(64) NOT NULL UNIQUE,
+	"purpose" varchar(32) NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "auth_tokens_user_id_users_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE INDEX "conversation_messages_conversation_created_idx" ON "conversation_messages" ("conversation_id","created_at");--> statement-breakpoint
+CREATE INDEX "auth_tokens_user_id_purpose_idx" ON "auth_tokens" ("user_id","purpose");--> statement-breakpoint
 CREATE INDEX "conversations_user_project_idx" ON "conversations" ("user_id","project_id");--> statement-breakpoint
 CREATE INDEX "document_chunks_document_id_idx" ON "document_chunks" ("document_id");--> statement-breakpoint
 CREATE INDEX "document_chunks_user_id_idx" ON "document_chunks" ("user_id");--> statement-breakpoint

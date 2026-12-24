@@ -9,6 +9,7 @@
   "scripts": {
     "dev:web": "npm run dev --workspace=@memoraq/web",
     "dev:api": "npm run start:dev --workspace=@memoraq/api",
+    "start:local": "node scripts/start-local.mjs",
     "docker:up": "docker compose up -d",
     "db:generate": "npm run db:generate --workspace=@memoraq/api",
     "db:migrate": "npm run db:migrate --workspace=@memoraq/api"

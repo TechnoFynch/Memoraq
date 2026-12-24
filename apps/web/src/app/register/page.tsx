@@ -52,9 +52,9 @@ export default function RegisterPage() {
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       next.email = 'Enter a valid email address';
     }
-    if (!hasMinLength) {
-      next.password = 'Password must be at least 8 characters';
-    }
+    if (!hasMinLength) next.password = 'Password must be at least 8 characters';
+    else if (password.length > 72) next.password = 'Password must be 72 characters or fewer';
+    else if (!hasNumber) next.password = 'Password must contain at least one number';
     if (!passwordsMatch) {
       next.confirmPassword = 'Passwords do not match';
     }
@@ -81,10 +81,14 @@ export default function RegisterPage() {
         title: 'Account created',
         description: hasAccessToken
           ? 'Welcome to Memoraq.'
-          : 'Sign in to continue.',
+          : 'Check your email for a verification link.',
         variant: 'success',
       });
-      router.push(hasAccessToken ? '/dashboard' : '/login');
+      router.push(
+        hasAccessToken
+          ? '/dashboard'
+          : `/verify-email?email=${encodeURIComponent(email.trim())}`,
+      );
     } catch (err) {
       showToast({
         title: 'Registration failed',
@@ -144,6 +148,7 @@ export default function RegisterPage() {
           <Input
             label="Password"
             type={showPassword ? 'text' : 'password'}
+            maxLength={72}
             autoComplete="new-password"
             placeholder="Create a strong password"
             value={password}
@@ -169,6 +174,7 @@ export default function RegisterPage() {
           <Input
             label="Confirm password"
             type={showConfirm ? 'text' : 'password'}
+            maxLength={72}
             autoComplete="new-password"
             placeholder="Re-enter your password"
             value={confirmPassword}

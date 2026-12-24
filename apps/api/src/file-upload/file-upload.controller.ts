@@ -15,6 +15,10 @@ import {
 import { FileUploadService } from './file-upload.service.js';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
+import { diskStorage } from 'multer';
+import { randomUUID } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { JwtAuthGuard } from '@/common/guards/auth.guard.js';
 import { LoggedInUser } from '@/users/users.validator.js';
 
@@ -100,6 +104,10 @@ export class FileUploadController {
   @Post('upload')
   @UseInterceptors(
     FilesInterceptor('files', 3, {
+      storage: diskStorage({
+        destination: tmpdir(),
+        filename: (_request, _file, callback) => callback(null, randomUUID()),
+      }),
       limits: {
         fileSize: 50 * 1024 * 1024, // 50 MB per file
       },
@@ -120,9 +128,12 @@ export class FileUploadController {
       );
 
       return res.status(code).json(result);
-    } catch (error) {
-      console.log(error);
-      throw error;
+    } finally {
+      await Promise.allSettled(
+        (files ?? [])
+          .filter((file) => file.path)
+          .map((file) => unlink(file.path)),
+      );
     }
   }
 }

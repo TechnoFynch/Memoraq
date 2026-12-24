@@ -121,7 +121,11 @@ export class DocumentProcessor extends WorkerHost {
       }
 
       const byteArray = await document.transformToByteArray();
-      documentBuffer = Buffer.from(byteArray);
+      documentBuffer = Buffer.from(
+        byteArray.buffer,
+        byteArray.byteOffset,
+        byteArray.byteLength,
+      );
       await job.updateProgress(10);
     } catch (error) {
       if (error instanceof UnrecoverableError) {

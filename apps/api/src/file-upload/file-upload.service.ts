@@ -7,6 +7,7 @@ import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { Logger } from 'winston';
 import { WebsocketGateway } from '@/websocket/websocket.gateway.js';
 import { randomUUID, createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { Document, DocumentStatus } from '@/database/schema/document.model.js';
 import { DocumentChunk } from '@/database/schema/document-chunk.model.js';
 import { LoggedInUser } from '@/users/users.validator.js';
@@ -583,10 +584,10 @@ export class FileUploadService {
       );
     }
 
-    const filesWithHash = files.map((file) => ({
+    const filesWithHash = await Promise.all(files.map(async (file) => ({
       file,
-      contentHash: createHash('sha256').update(file.buffer).digest('hex'),
-    }));
+      contentHash: await this.hashUploadedFile(file),
+    })));
 
     const hashes = filesWithHash.map((item) => item.contentHash);
 
@@ -632,8 +633,9 @@ export class FileUploadService {
           const fileKey = `users/${existingUser.id}/documents/${randomUUID()}`;
           const storageKey = await this.storageService.uploadFile(
             fileKey,
-            file.buffer,
+            file.path ? createReadStream(file.path) : file.buffer,
             file.mimetype,
+            file.size,
           );
           uploadedKeys.push(storageKey);
 
@@ -784,5 +786,16 @@ export class FileUploadService {
       `${successFiles.length} files uploaded successfully`,
       { files: successFiles, documents },
     );
+  }
+
+  private async hashUploadedFile(file: Express.Multer.File): Promise<string> {
+    if (!file.path) {
+      return createHash('sha256').update(file.buffer).digest('hex');
+    }
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(file.path)) {
+      hash.update(chunk);
+    }
+    return hash.digest('hex');
   }
 }

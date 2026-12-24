@@ -133,20 +133,12 @@ export default function LoginPage() {
               <span>Remember me</span>
             </label>
 
-            <button
-              type="button"
-              onClick={() =>
-                showToast({
-                  title: 'Password reset',
-                  description:
-                    'Password reset emails are handled by your workspace administrator.',
-                  variant: 'info',
-                })
-              }
-              className="font-medium text-[#8B6CFF] hover:text-[#A68EFF] cursor-pointer"
+            <Link
+              href="/forgot-password"
+              className="font-medium text-[#8B6CFF] hover:text-[#A68EFF]"
             >
               Forgot password?
-            </button>
+            </Link>
           </div>
 
           <Button

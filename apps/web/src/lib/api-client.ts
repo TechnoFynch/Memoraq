@@ -1,4 +1,4 @@
-import { clearAccessToken, getAccessToken } from '@/lib/auth';
+import { clearAccessToken } from '@/lib/auth';
 import { env } from '@/lib/env';
 import { ApiResponse } from '@/types';
 
@@ -38,17 +38,11 @@ export async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  if (!options.skipAuth) {
-    const token = getAccessToken();
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-  }
-
   let response: Response;
   try {
     response = await fetch(`${env.apiBaseUrl}${path}`, {
       ...options,
+      credentials: 'include',
       headers,
       body: isFormData
         ? (options.body as FormData)

@@ -9,6 +9,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { ACCESS_TOKEN_COOKIE } from '@/common/constants/auth.constants.js';
 
 @WebSocketGateway()
 export class WebsocketGateway
@@ -31,7 +32,7 @@ export class WebsocketGateway
   }
 
   async handleConnection(client: Socket) {
-    const token = client.handshake.auth?.token;
+    const token = this.readCookie(client.handshake.headers.cookie) ?? client.handshake.auth?.token;
     if (typeof token !== 'string') {
       client.disconnect(true);
       return;
@@ -42,6 +43,18 @@ export class WebsocketGateway
       await client.join(this.userRoom(user.id));
     } catch {
       client.disconnect(true);
+    }
+  }
+
+  private readCookie(cookieHeader: string | undefined): string | undefined {
+    if (!cookieHeader) return undefined;
+    const prefix = `${ACCESS_TOKEN_COOKIE}=`;
+    const pair = cookieHeader.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix));
+    if (!pair) return undefined;
+    try {
+      return decodeURIComponent(pair.slice(prefix.length));
+    } catch {
+      return undefined;
     }
   }
 

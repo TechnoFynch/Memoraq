@@ -2,6 +2,7 @@
 
 import { authService, LoginPayload, RegisterPayload } from '@/services/auth.service';
 import { User } from '@/types';
+import { env } from '@/lib/env';
 import {
   createContext,
   ReactNode,
@@ -48,13 +49,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(async (payload: RegisterPayload) => {
     const res = await authService.register(payload);
-    if (res.data?.user) {
+    if (env.useMockApi && res.data?.user) {
       setUser(res.data.user);
     }
   }, []);
 
   const logout = useCallback(() => {
-    authService.logout();
+    void authService.logout();
     setUser(null);
   }, []);
 
