@@ -53,6 +53,7 @@ export function DocumentCard({
             <input
               type="checkbox"
               checked={selected}
+              disabled={!['failed', 'processed'].includes(document.status)}
               onChange={() => onToggleSelect(document.id)}
               aria-label={`Select ${document.name}`}
               className="mt-1 h-4 w-4 shrink-0 rounded border-[#2B3142] bg-[#10131B] accent-[#8B6CFF] cursor-pointer"
@@ -102,7 +103,7 @@ export function DocumentCard({
               Retry
             </Button>
           )}
-          {onDelete && (
+          {onDelete && (document.status === 'processed' || document.status === 'failed') && (
             <button
               type="button"
               onClick={() => onDelete(document)}
@@ -119,8 +120,7 @@ export function DocumentCard({
         <div className="mt-3 space-y-1">
           <ProgressBar value={pct} size="sm" />
           <p className="text-[11px] text-[#9299AB]">
-            Embedding {document.progress.processedChunks} of{' '}
-            {document.progress.totalChunks} chunks
+            Making searchable · {pct}%
           </p>
         </div>
       )}

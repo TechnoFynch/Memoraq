@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { useToast } from '@/contexts/ToastContext';
+import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { formatFileSize } from '@/lib/format';
 import { uploadService } from '@/services/upload.service';
 import { DocumentItem, QueuedUploadFile } from '@/types';
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 const ACCEPTED_EXTENSIONS = [
   '.pdf',
   '.docx',
@@ -37,6 +38,10 @@ const ACCEPTED_EXTENSIONS = [
   '.jpeg',
   '.webp',
   '.tiff',
+  '.tif',
+  '.bmp',
+  '.gif',
+  '.json',
 ];
 
 export interface FileUploadZoneProps {
@@ -57,7 +62,7 @@ export function FileUploadZone({ onUploadComplete }: FileUploadZoneProps) {
       return `Unsupported file type (${ext || 'unknown'})`;
     }
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      return `File exceeds 10 MB limit (${formatFileSize(file.size)})`;
+      return `File exceeds 50 MB limit (${formatFileSize(file.size)})`;
     }
     if (file.size === 0) {
       return 'File is empty';
@@ -219,8 +224,10 @@ export function FileUploadZone({ onUploadComplete }: FileUploadZoneProps) {
                 ? {
                     ...q,
                     status: 'error',
-                    error:
-                      err instanceof Error ? err.message : 'Upload failed',
+                    error: getUserFacingErrorMessage(
+                      err,
+                      'We couldn’t upload this file. Please try again.',
+                    ),
                   }
                 : q,
             ),
@@ -234,7 +241,7 @@ export function FileUploadZone({ onUploadComplete }: FileUploadZoneProps) {
     if (successCount > 0) {
       showToast({
         title: `${successCount} file${successCount > 1 ? 's' : ''} uploaded`,
-        description: 'Queued for Docling parsing and embedding.',
+        description: 'Your files are being prepared for search and chat.',
         variant: 'success',
       });
       onUploadComplete?.(uploadedDocs);
@@ -304,7 +311,7 @@ export function FileUploadZone({ onUploadComplete }: FileUploadZoneProps) {
           </span>
         </p>
         <p className="mt-1.5 text-xs text-[#9299AB]">
-          PDF, DOCX, PPTX, XLSX, Markdown, HTML, CSV, or images up to 10 MB each
+          PDF, DOCX, PPTX, XLSX, Markdown, HTML, CSV, JSON, or images up to 50 MB each
         </p>
       </div>
 

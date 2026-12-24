@@ -1,4 +1,5 @@
-import { apiRequest } from '@/lib/api-client';
+import { ApiClientError, apiRequest } from '@/lib/api-client';
+import { getAccessToken } from '@/lib/auth';
 import { env } from '@/lib/env';
 import { getFileTypeLabel } from '@/lib/format';
 import {
@@ -14,6 +15,13 @@ import {
 } from '@/types';
 
 export const documentsService = {
+  async download(id: string): Promise<Blob> {
+    const response = await fetch(`${env.apiBaseUrl}/documents/${id}/download`, {
+      headers: getAccessToken() ? { Authorization: `Bearer ${getAccessToken()}` } : {},
+    });
+    if (!response.ok) throw new Error('Could not download this file.');
+    return response.blob();
+  },
   async list(
     params: DocumentQueryParams = {},
   ): Promise<PaginatedResult<DocumentItem>> {
@@ -114,8 +122,11 @@ export const documentsService = {
           method: 'GET',
         });
         return res.data ?? null;
-      } catch {
-        return null;
+      } catch (error) {
+        if (error instanceof ApiClientError && error.statusCode === 404) {
+          return null;
+        }
+        throw error;
       }
     }
 

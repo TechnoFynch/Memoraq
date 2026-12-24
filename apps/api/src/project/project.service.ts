@@ -7,6 +7,7 @@ import { Project } from '@/database/schema/project.model.js';
 import {
   CreateProjectPayload,
   LinkProjectDocumentsPayload,
+  UpdateProjectPayload,
 } from '@/project/project.validator.js';
 import { UsersService } from '@/users/users.service.js';
 import { Inject, Injectable } from '@nestjs/common';
@@ -66,6 +67,19 @@ export class ProjectService {
     }
   }
 
+  async updateProject(userId: string, projectId: string, payload: UpdateProjectPayload) {
+    const [project] = await this.databaseProvider.db.update(Project).set({ name: payload.name, description: payload.description?.trim() || null, updatedAt: new Date() }).where(and(eq(Project.id, projectId), eq(Project.userId, userId))).returning();
+    if (!project) return TResponse(HttpStatusCodes.NOT_FOUND, false, 'Project not found');
+    const relations = await this.databaseProvider.db.select({ documentId: DocumentProject.documentId }).from(DocumentProject).where(eq(DocumentProject.projectId, projectId));
+    return TResponse(HttpStatusCodes.OK, true, 'Project updated', { ...project, documentIds: relations.map((r) => r.documentId) });
+  }
+
+  async deleteProject(userId: string, projectId: string) {
+    const deleted = await this.databaseProvider.db.delete(Project).where(and(eq(Project.id, projectId), eq(Project.userId, userId))).returning({ id: Project.id });
+    if (deleted.length === 0) return TResponse(HttpStatusCodes.NOT_FOUND, false, 'Project not found');
+    return TResponse(HttpStatusCodes.OK, true, 'Project deleted');
+  }
+
   async createProject(userEmail: string, payload: CreateProjectPayload) {
     try {
       const user = await this.userService.findByEmail(userEmail);
@@ -79,6 +93,7 @@ export class ProjectService {
         .values({
           userId: user.id,
           name: payload.name,
+          description: payload.description?.trim() || null,
         })
         .returning();
 

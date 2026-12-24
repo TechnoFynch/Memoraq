@@ -20,6 +20,10 @@ export default registerAs('app', () => ({
     from: process.env.SMTP_FROM,
   },
   port: Number(process.env.PORT ?? 3001),
+  bullBoard: {
+    username: process.env.BULL_BOARD_USERNAME,
+    password: process.env.BULL_BOARD_PASSWORD,
+  },
   docling: {
     uri: process.env.DOCLING_BASE_URL,
     pollIntervalMs: Number(process.env.DOCLING_POLL_INTERVAL_MS ?? 2000),
@@ -97,6 +101,8 @@ export const envSchema = z.object({
 
   // API Server
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  BULL_BOARD_USERNAME: z.string().min(1).optional(),
+  BULL_BOARD_PASSWORD: z.string().min(16).optional(),
 
   // Frontend URL for CORS
   FRONTEND_URL: z.url(),

@@ -3,6 +3,8 @@
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/contexts/AuthContext';
+import { getAccessToken } from '@/lib/auth';
+import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { useToast } from '@/contexts/ToastContext';
 import {
   CheckCircle2,
@@ -74,17 +76,22 @@ export default function RegisterPage() {
         password,
         confirmPassword,
       });
+      const hasAccessToken = Boolean(getAccessToken());
       showToast({
         title: 'Account created',
-        description: 'Welcome to Memoraq.',
+        description: hasAccessToken
+          ? 'Welcome to Memoraq.'
+          : 'Sign in to continue.',
         variant: 'success',
       });
-      router.push('/dashboard');
+      router.push(hasAccessToken ? '/dashboard' : '/login');
     } catch (err) {
       showToast({
         title: 'Registration failed',
-        description:
-          err instanceof Error ? err.message : 'Unable to register account',
+        description: getUserFacingErrorMessage(
+          err,
+          'We couldn’t create your account. Please try again.',
+        ),
         variant: 'error',
       });
     } finally {

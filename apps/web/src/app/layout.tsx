@@ -19,7 +19,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'Memoraq — AI Document Knowledge Platform',
   description:
-    'Upload, parse, chunk, and embed enterprise knowledge with Docling and pgvector.',
+    'Organize your documents and ask questions about them with AI.',
 };
 
 export default function RootLayout({

@@ -15,6 +15,10 @@ import { FileStorageModule } from './file-storage/file-storage.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { JwtModule } from '@nestjs/jwt';
 import { ProjectModule } from './project/project.module.js';
+import { AiChatModule } from './ai-chat/ai-chat.module.js';
+import { BullBoardModule } from '@bull-board/nestjs';
+import { ExpressAdapter } from '@bull-board/express';
+import { bullBoardAuthMiddleware } from '@/common/middleware/bull-board-auth.middleware.js';
 
 @Module({
   imports: [
@@ -47,6 +51,11 @@ import { ProjectModule } from './project/project.module.js';
         },
       }),
     }),
+    BullBoardModule.forRoot({
+      route: '/admin/queues',
+      adapter: ExpressAdapter,
+      middleware: bullBoardAuthMiddleware,
+    }),
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],
@@ -65,6 +74,7 @@ import { ProjectModule } from './project/project.module.js';
     FileStorageModule,
     JobsModule,
     ProjectModule,
+    AiChatModule,
   ],
   controllers: [AppController],
   providers: [

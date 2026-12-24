@@ -5,6 +5,7 @@ import { FileStorageModule } from '@/file-storage/file-storage.module.js';
 import { DatabaseModule } from '@/database/database.module.js';
 import { UsersModule } from '@/users/users.module.js';
 import { JobsModule } from '@/jobs/jobs.module.js';
+import { WebsocketModule } from '@/websocket/websocket.module.js';
 
 @Module({
   controllers: [FileUploadController],
@@ -14,6 +15,7 @@ import { JobsModule } from '@/jobs/jobs.module.js';
     DatabaseModule,
     UsersModule,
     JobsModule,
+    WebsocketModule,
   ],
 })
 export class FileUploadModule {}

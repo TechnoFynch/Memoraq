@@ -20,38 +20,38 @@ const statusConfig: Record<
     icon: <UploadCloud className="h-3 w-3" />,
   },
   queued: {
-    label: 'Queued',
+    label: 'Waiting',
     variant: 'warning',
     icon: <Clock className="h-3 w-3" />,
   },
   processing: {
-    label: 'Processing',
+    label: 'Preparing',
     variant: 'accent',
     icon: <Loader2 className="h-3 w-3 animate-spin" />,
   },
   parsed: {
-    label: 'Parsed',
+    label: 'Almost ready',
     variant: 'info',
     icon: <FileCheck2 className="h-3 w-3" />,
   },
   processed: {
-    label: 'Processed',
+    label: 'Ready',
     variant: 'success',
     icon: <CheckCircle2 className="h-3 w-3" />,
   },
   failed: {
-    label: 'Failed',
+    label: 'Needs attention',
     variant: 'error',
     icon: <AlertCircle className="h-3 w-3" />,
   },
 };
 
 const stageLabels: Record<DocumentProcessingStage, string> = {
-  pending: 'Pending',
-  parsing: 'Parsing',
-  chunking: 'Chunking',
-  embedding: 'Embedding',
-  completed: 'Completed',
+  pending: 'Waiting',
+  parsing: 'Reading file',
+  chunking: 'Preparing text',
+  embedding: 'Making searchable',
+  completed: 'Ready',
 };
 
 export function StatusIndicator({

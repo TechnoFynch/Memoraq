@@ -78,8 +78,7 @@ export const uploadService = {
             resolve({
               success: false,
               isDuplicate: true,
-              message:
-                parsed?.message ?? 'This document already exists on the server',
+              message: 'This file is already in your document library.',
             });
             return;
           }
@@ -96,8 +95,7 @@ export const uploadService = {
 
           resolve({
             success: false,
-            message:
-              parsed?.message ?? `Upload failed with status ${xhr.status}`,
+            message: 'We couldn’t upload this file. Please try again.',
           });
         };
 
@@ -140,7 +138,7 @@ export const uploadService = {
       return {
         success: false,
         isDuplicate: true,
-        message: 'This document already exists on the server (409 Conflict)',
+        message: 'This file is already in your document library.',
       };
     }
 

@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Textarea } from '@/components/ui/Textarea';
 import { useToast } from '@/contexts/ToastContext';
 import { formatRelativeTime } from '@/lib/format';
+import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { projectsService } from '@/services/projects.service';
 import { ProjectItem } from '@/types';
 import {
@@ -48,8 +49,10 @@ export default function ProjectsPage() {
     } catch (err) {
       showToast({
         title: 'Failed to load projects',
-        description:
-          err instanceof Error ? err.message : 'Unable to reach API server.',
+        description: getUserFacingErrorMessage(
+          err,
+          'We couldn’t load your projects. Please try again.',
+        ),
         variant: 'error',
       });
     } finally {

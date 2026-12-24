@@ -1,3 +1,6 @@
+// apps/api/src/database/schema/relations.ts
+import { Conversation } from '@/database/schema/conversation.model.js';
+import { ConversationMessage } from '@/database/schema/conversation-message.model.js';
 import { DocumentChunk } from '@/database/schema/document-chunk.model.js';
 import { DocumentProgress } from '@/database/schema/document-progress.model.js';
 import { DocumentProject } from '@/database/schema/document-project.model.js';
@@ -14,12 +17,15 @@ export const relations = defineRelations(
     documentChunks: DocumentChunk,
     documentProgress: DocumentProgress,
     documentProjects: DocumentProject,
+    conversations: Conversation,
+    conversationMessages: ConversationMessage,
   },
   (r) => ({
     // User relationships
     users: {
       projects: r.many.projects(),
       documents: r.many.documents(),
+      conversations: r.many.conversations(),
     },
 
     // Project relationships
@@ -33,6 +39,8 @@ export const relations = defineRelations(
         from: r.projects.id.through(r.documentProjects.projectId),
         to: r.documents.id.through(r.documentProjects.documentId),
       }),
+
+      conversations: r.many.conversations(),
     },
 
     // Document relationships
@@ -88,6 +96,32 @@ export const relations = defineRelations(
       project: r.one.projects({
         from: r.documentProjects.projectId,
         to: r.projects.id,
+      }),
+    },
+
+    // Conversation relationships
+    conversations: {
+      user: r.one.users({
+        from: r.conversations.userId,
+        to: r.users.id,
+      }),
+
+      project: r.one.projects({
+        from: r.conversations.projectId,
+        to: r.projects.id,
+      }),
+
+      messages: r.many.conversationMessages({
+        from: r.conversations.id,
+        to: r.conversationMessages.conversationId,
+      }),
+    },
+
+    // Conversation message relationships
+    conversationMessages: {
+      conversation: r.one.conversations({
+        from: r.conversationMessages.conversationId,
+        to: r.conversations.id,
       }),
     },
   }),

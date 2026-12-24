@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { env } from '@/lib/env';
+import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { Eye, EyeOff, Lock, Mail, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -54,8 +55,10 @@ export default function LoginPage() {
     } catch (err) {
       showToast({
         title: 'Sign in failed',
-        description:
-          err instanceof Error ? err.message : 'Invalid credentials',
+        description: getUserFacingErrorMessage(
+          err,
+          'We couldn’t sign you in. Check your email and password and try again.',
+        ),
         variant: 'error',
       });
     } finally {

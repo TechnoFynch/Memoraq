@@ -20,6 +20,7 @@ import {
   formatRelativeTime,
   getFileTypeLabel,
 } from '@/lib/format';
+import { getUserFacingErrorMessage } from '@/lib/user-facing-errors';
 import { documentsService } from '@/services/documents.service';
 import { projectsService } from '@/services/projects.service';
 import { DocumentItem, ProjectItem } from '@/types';
@@ -58,10 +59,10 @@ export default function DashboardPage() {
     } catch (err) {
       showToast({
         title: 'Unable to load dashboard data',
-        description:
-          err instanceof Error
-            ? err.message
-            : 'Ensure the backend API is running and reachable.',
+        description: getUserFacingErrorMessage(
+          err,
+          'We couldn’t load your dashboard. Please try again.',
+        ),
         variant: 'error',
       });
     } finally {
@@ -112,7 +113,7 @@ export default function DashboardPage() {
     <AppShell>
       <PageHeader
         title={`Welcome back${user?.name ? `, ${user.name.split(' ')[0]}` : ''}`}
-        description="Monitor your document ingestion, Docling parsing, and pgvector embeddings."
+        description="See your recent files, projects, and document preparation progress."
         actions={
           <>
             <Link href="/documents">
@@ -128,6 +129,8 @@ export default function DashboardPage() {
           </>
         }
       />
+
+      {!loading && (totalDocs === 0 || projects.length === 0) && <section className="mb-6 rounded-xl border border-[#8B6CFF]/30 bg-[#8B6CFF]/[0.06] p-5" aria-label="Getting started"><h2 className="text-sm font-semibold text-[#F5F5FA]">Get started with Memoraq</h2><ol className="mt-3 grid gap-3 text-xs text-[#C4C9D6] sm:grid-cols-3"><li><span className="font-semibold text-[#B8A8FF]">1. Upload</span><p className="mt-1">Add supported files to your Document Library.</p></li><li><span className="font-semibold text-[#B8A8FF]">2. Organize</span><p className="mt-1">Create a project and link the documents you want to use together.</p></li><li><span className="font-semibold text-[#B8A8FF]">3. Ask</span><p className="mt-1">Wait until processing finishes, then ask questions in project chat.</p></li></ol><div className="mt-4 flex flex-wrap gap-2"><Button variant="primary" size="sm" onClick={() => setUploadModalOpen(true)}>Upload documents</Button><Link href="/projects"><Button variant="secondary" size="sm">Open projects</Button></Link></div></section>}
 
       {/* Stats Grid */}
       <section
@@ -247,8 +250,8 @@ export default function DashboardPage() {
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Activity className="h-4 w-4 text-[#8B6CFF]" />
-                <h2 className="text-base font-semibold text-[#F5F5FA]">
-                  Processing Activity
+                  <h2 className="text-base font-semibold text-[#F5F5FA]">
+                    Preparing Documents
                 </h2>
               </div>
               <span className="text-xs text-[#9299AB]">
@@ -264,7 +267,7 @@ export default function DashboardPage() {
             ) : activePipelineDocs.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[#2B3142] bg-[#141824]/60 p-4 text-center">
                 <p className="text-xs text-[#9299AB]">
-                  All queued documents have finished processing.
+                  All documents are ready to use.
                 </p>
               </div>
             ) : (
@@ -306,10 +309,10 @@ export default function DashboardPage() {
                       <p className="mt-1.5 text-[11px] text-[#9299AB]">
                         {doc.progress.processingStage === 'embedding' &&
                         hasChunks
-                          ? `${doc.progress.processedChunks} / ${doc.progress.totalChunks} chunks embedded`
+                          ? `${Math.round((doc.progress.processedChunks / doc.progress.totalChunks) * 100)}% ready for search`
                           : isParsing
-                            ? 'Docling is extracting layout & Markdown…'
-                            : 'Waiting for next pipeline worker…'}
+                            ? 'Reading and organizing your file…'
+                            : 'Waiting to start…'}
                       </p>
                     </li>
                   );
@@ -371,7 +374,7 @@ export default function DashboardPage() {
         open={uploadModalOpen}
         onClose={() => setUploadModalOpen(false)}
         title="Quick Upload"
-        description="Upload documents directly to your library for Docling parsing and embedding."
+        description="Upload documents to your library so they can be searched in project chat."
         size="lg"
       >
         <FileUploadZone

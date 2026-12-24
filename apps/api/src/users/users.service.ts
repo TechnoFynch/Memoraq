@@ -43,9 +43,7 @@ export class UsersService {
           id: User.id,
           name: User.name,
           email: User.email,
-          isEmailVerified: User.isEmailVerified,
           createdAt: User.createdAt,
-          updatedAt: User.updatedAt,
         })
         .from(User)
         .where(eq(User.id, userId))
@@ -59,11 +57,17 @@ export class UsersService {
         );
       }
 
-      return TResponse(HttpStatusCodes.OK, true, 'Success', { user });
+      return TResponse(HttpStatusCodes.OK, true, 'Success', user);
     } catch (error) {
       this.logger.error(error);
       throw error;
     }
+  }
+
+  async updateProfile(userId: string, name: string) {
+    const [user] = await this.databaseProvider.db.update(User).set({ name, updatedAt: new Date() }).where(eq(User.id, userId)).returning({ id: User.id, name: User.name, email: User.email, createdAt: User.createdAt });
+    if (!user) return TResponse(HttpStatusCodes.NOT_FOUND, false, 'User not found');
+    return TResponse(HttpStatusCodes.OK, true, 'Profile updated', user);
   }
 
   async registerUser(payload: RegisterUserPayload) {

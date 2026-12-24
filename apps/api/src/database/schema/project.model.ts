@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, timestamp, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, timestamp, index, text } from 'drizzle-orm/pg-core';
 
 import { User } from './user.model.js';
 
@@ -8,6 +8,7 @@ export const Project = pgTable(
     id: uuid('id').defaultRandom().primaryKey(),
 
     name: varchar('name', { length: 255 }).notNull(),
+    description: text('description'),
 
     userId: uuid('user_id')
       .notNull()

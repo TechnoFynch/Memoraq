@@ -8,6 +8,9 @@ import { DocumentEmbeddingProcessor } from '@/jobs/document-embedding.processor.
 import { DocumentEmbeddingService } from '@/jobs/document-embedding.service.js';
 import { FileStorageModule } from '@/file-storage/file-storage.module.js';
 import { HttpClientModule } from '@nestjs/http-client';
+import { BullBoardModule } from '@bull-board/nestjs';
+import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
+import { WebsocketModule } from '@/websocket/websocket.module.js';
 
 @Module({
   providers: [
@@ -39,6 +42,35 @@ import { HttpClientModule } from '@nestjs/http-client';
       {
         name: QUEUES.DOCUMENT_EMBEDDING,
       },
+      {
+        name: QUEUES.CHAT_GENERATION,
+      },
+    ),
+    BullBoardModule.forFeature(
+      {
+        name: QUEUES.DOCUMENT_PROCESSING,
+        adapter: BullMQAdapter,
+        options: {
+          description: 'Document upload and Docling processing',
+          readOnlyMode: true,
+        },
+      },
+      {
+        name: QUEUES.DOCUMENT_EMBEDDING,
+        adapter: BullMQAdapter,
+        options: {
+          description: 'Document chunking and embedding',
+          readOnlyMode: true,
+        },
+      },
+      {
+        name: QUEUES.CHAT_GENERATION,
+        adapter: BullMQAdapter,
+        options: {
+          description: 'AI project chat responses and generated files',
+          readOnlyMode: true,
+        },
+      },
     ),
     HttpClientModule.registerAsync({
       inject: [ConfigService],
@@ -47,6 +79,7 @@ import { HttpClientModule } from '@nestjs/http-client';
       }),
     }),
     FileStorageModule,
+    WebsocketModule,
   ],
 })
 export class JobsModule {}

@@ -45,6 +45,7 @@ export interface ProcessDocumentInput {
   filename: string;
   mimeType: string;
   existingTaskId?: string | null;
+  onProgress?: (percentage: number) => Promise<void>;
 }
 
 export interface NormalizedDoclingResult {

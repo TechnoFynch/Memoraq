@@ -5,8 +5,10 @@ import { FileStorageService } from '@/file-storage/file-storage.service.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { Logger } from 'winston';
+import { WebsocketGateway } from '@/websocket/websocket.gateway.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { Document, DocumentStatus } from '@/database/schema/document.model.js';
+import { DocumentChunk } from '@/database/schema/document-chunk.model.js';
 import { LoggedInUser } from '@/users/users.validator.js';
 import { UsersService } from '@/users/users.service.js';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -21,9 +23,14 @@ import {
   ilike,
   inArray,
   or,
+  sql,
 } from 'drizzle-orm';
-import { DocumentProgress } from '@/database/schema/document-progress.model.js';
+import {
+  DocumentProcessingStage,
+  DocumentProgress,
+} from '@/database/schema/document-progress.model.js';
 import { DocumentProject } from '@/database/schema/document-project.model.js';
+import { extname } from 'node:path';
 
 interface ListDocumentsQuery {
   search?: string;
@@ -52,7 +59,344 @@ export class FileUploadService {
 
     @InjectQueue(QUEUES.DOCUMENT_PROCESSING)
     private readonly documentQueue: Queue,
+
+    @InjectQueue(QUEUES.DOCUMENT_EMBEDDING)
+    private readonly embeddingQueue: Queue,
+
+    private readonly websocketGateway: WebsocketGateway,
   ) {}
+
+  async getDocumentById(id: string, user: LoggedInUser) {
+    try {
+      let [document] = await this.databaseProvider.db
+        .select()
+        .from(Document)
+        .where(and(eq(Document.id, id), eq(Document.userId, user.id)))
+        .limit(1);
+
+      if (!document) {
+        return TResponse(
+          HttpStatusCodes.NOT_FOUND,
+          false,
+          'Document not found',
+        );
+      }
+
+      if (
+        [DocumentStatus.PROCESSING, DocumentStatus.PARSED].some(
+          (status) => status === document.status,
+        ) &&
+        !(await this.hasLiveJob(id, user.id))
+      ) {
+        const errorMessage =
+          (await this.getLatestJobError(id, user.id)) ??
+          'Background processing ended before the document finished. Retry it or delete it.';
+        await this.databaseProvider.db
+          .update(Document)
+          .set({
+            status: DocumentStatus.FAILED,
+            errorMessage,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(Document.id, id), eq(Document.userId, user.id)));
+        document = {
+          ...document,
+          status: DocumentStatus.FAILED,
+          errorMessage,
+        };
+      }
+
+      const [progressRows, projectRows, tokenRows] = await Promise.all([
+        this.databaseProvider.db
+          .select()
+          .from(DocumentProgress)
+          .where(eq(DocumentProgress.documentId, id))
+          .limit(1),
+        this.databaseProvider.db
+          .select({ projectId: DocumentProject.projectId })
+          .from(DocumentProject)
+          .where(eq(DocumentProject.documentId, id)),
+        this.databaseProvider.db
+          .select({
+            total: sql<number>`coalesce(sum(${DocumentChunk.tokenCount}), 0)`,
+          })
+          .from(DocumentChunk)
+          .where(eq(DocumentChunk.documentId, id)),
+      ]);
+
+      let markdownPreview: string | undefined;
+      let markdownPreviewTruncated = false;
+      if (document.processedStorageKey) {
+        try {
+          const body = await this.storageService.getFile(
+            document.processedStorageKey,
+          );
+          if (body) {
+            const payload: unknown = JSON.parse(
+              await body.transformToString('utf-8'),
+            );
+            if (
+              payload &&
+              typeof payload === 'object' &&
+              'markdown' in payload &&
+              typeof payload.markdown === 'string'
+            ) {
+              const safePreview = payload.markdown.replace(
+                /!\[([^\]]*)\]\(data:image\/[^;]+;base64,[^)]+\)/g,
+                (_match, alt: string) => `[Image${alt ? `: ${alt}` : ' from original file'}]`,
+              );
+              markdownPreviewTruncated = safePreview.length > 20_000;
+              markdownPreview = safePreview.slice(0, 20_000);
+            }
+          }
+        } catch (error) {
+          this.logger.warn(
+            `Unable to load processed preview for document ${id}`,
+            error,
+          );
+        }
+      }
+
+      const progress = progressRows[0];
+      return TResponse(HttpStatusCodes.OK, true, 'Document retrieved', {
+        ...document,
+        progress: {
+          processingStage: progress?.processingStage ?? 'pending',
+          totalChunks: progress?.totalChunks ?? 0,
+          processedChunks: progress?.processedChunks ?? 0,
+          updatedAt: progress?.updatedAt ?? document.updatedAt,
+        },
+        projectIds: projectRows.map((project) => project.projectId),
+        tokenCount: Number(tokenRows[0]?.total ?? 0),
+        markdownPreview,
+        markdownPreviewTruncated,
+      });
+    } catch (error) {
+      this.logger.error(error);
+      throw error;
+    }
+  }
+
+  async downloadDocument(id: string, user: LoggedInUser) {
+    const [document] = await this.databaseProvider.db.select().from(Document)
+      .where(and(eq(Document.id, id), eq(Document.userId, user.id))).limit(1);
+    if (!document) return null;
+    const body = await this.storageService.getFile(document.storageKey);
+    if (!body) return null;
+    return { name: document.name, mimeType: document.mimeType, buffer: Buffer.from(await body.transformToByteArray()) };
+  }
+
+  async retryDocument(id: string, user: LoggedInUser) {
+    try {
+      const [document] = await this.databaseProvider.db
+        .select()
+        .from(Document)
+        .where(and(eq(Document.id, id), eq(Document.userId, user.id)))
+        .limit(1);
+
+      if (!document) {
+        return TResponse(
+          HttpStatusCodes.NOT_FOUND,
+          false,
+          'Document not found',
+        );
+      }
+
+      if (document.status !== DocumentStatus.FAILED) {
+        return TResponse(
+          HttpStatusCodes.CONFLICT,
+          false,
+          `A document in ${document.status} state cannot be retried`,
+        );
+      }
+
+      if (await this.hasLiveJob(id, user.id)) {
+        return TResponse(
+          HttpStatusCodes.CONFLICT,
+          false,
+          'This document already has a queued or active job',
+        );
+      }
+
+      const retryEmbedding = Boolean(document.processedStorageKey);
+      const nextStatus = retryEmbedding
+        ? DocumentStatus.PARSED
+        : DocumentStatus.QUEUED;
+      const now = new Date();
+
+      await this.databaseProvider.db
+        .update(Document)
+        .set({
+          status: nextStatus,
+          errorMessage: null,
+          doclingTaskId: retryEmbedding ? document.doclingTaskId : null,
+          updatedAt: now,
+        })
+        .where(and(eq(Document.id, id), eq(Document.userId, user.id)));
+
+      await this.databaseProvider.db
+        .insert(DocumentProgress)
+        .values({
+          documentId: id,
+          processingStage: DocumentProcessingStage.PENDING,
+          totalChunks: 0,
+          processedChunks: 0,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: DocumentProgress.documentId,
+          set: {
+            processingStage: DocumentProcessingStage.PENDING,
+            totalChunks: 0,
+            processedChunks: 0,
+            updatedAt: now,
+          },
+        });
+
+      try {
+        if (retryEmbedding) {
+          await this.embeddingQueue.add(
+            'embed-document',
+            { fileId: id, userId: user.id },
+            { jobId: `${user.id}#${id}#retry-${Date.now()}` },
+          );
+        } else {
+          await this.documentQueue.add(
+            'process-document',
+            { fileId: id, userId: user.id },
+            { jobId: `${user.id}#${id}#retry-${Date.now()}` },
+          );
+        }
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'Unable to queue document retry';
+        await this.databaseProvider.db
+          .update(Document)
+          .set({
+            status: DocumentStatus.FAILED,
+            errorMessage: message,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(Document.id, id), eq(Document.userId, user.id)));
+        this.websocketGateway.emitDocumentUpdate(user.id, {
+          fileId: id, status: 'failed', errorMessage: message,
+        });
+        throw error;
+      }
+
+      this.websocketGateway.emitDocumentUpdate(user.id, {
+        fileId: id,
+        status: nextStatus,
+        processingStage: 'pending',
+        totalChunks: 0,
+        processedChunks: 0,
+      });
+
+      return this.getDocumentById(id, user);
+    } catch (error) {
+      this.logger.error(error);
+      throw error;
+    }
+  }
+
+  async deleteDocument(id: string, user: LoggedInUser) {
+    try {
+      const [document] = await this.databaseProvider.db
+        .select()
+        .from(Document)
+        .where(and(eq(Document.id, id), eq(Document.userId, user.id)))
+        .limit(1);
+
+      if (!document) {
+        return TResponse(
+          HttpStatusCodes.NOT_FOUND,
+          false,
+          'Document not found',
+        );
+      }
+
+      if (
+        document.status !== DocumentStatus.PROCESSED &&
+        document.status !== DocumentStatus.FAILED
+      ) {
+        return TResponse(
+          HttpStatusCodes.CONFLICT,
+          false,
+          `A document in ${document.status} state cannot be deleted`,
+        );
+      }
+
+      if (await this.hasLiveJob(id, user.id)) {
+        return TResponse(
+          HttpStatusCodes.CONFLICT,
+          false,
+          'This document still has a queued or active processing job',
+        );
+      }
+
+      const storageKeys = [
+        document.storageKey,
+        document.processedStorageKey,
+      ].filter((key): key is string => Boolean(key));
+      await Promise.all(
+        storageKeys.map((key) => this.storageService.deleteFile(key)),
+      );
+
+      await this.databaseProvider.db
+        .delete(Document)
+        .where(and(eq(Document.id, id), eq(Document.userId, user.id)));
+
+      return TResponse(HttpStatusCodes.OK, true, 'Document deleted');
+    } catch (error) {
+      this.logger.error(error);
+      throw error;
+    }
+  }
+
+  private async hasLiveJob(documentId: string, userId: string): Promise<boolean> {
+    const liveJobStates = [
+      'waiting',
+      'wait',
+      'active',
+      'delayed',
+      'prioritized',
+      'waiting-children',
+    ] as const;
+    const [processingJobs, embeddingJobs] = await Promise.all([
+      this.documentQueue.getJobs([...liveJobStates], 0, -1),
+      this.embeddingQueue.getJobs([...liveJobStates], 0, -1),
+    ]);
+
+    return [...processingJobs, ...embeddingJobs].some(
+      (job) => job.data.fileId === documentId && job.data.userId === userId,
+    );
+  }
+
+  private async getLatestJobError(
+    documentId: string,
+    userId: string,
+  ): Promise<string | null> {
+    const [processingJobs, embeddingJobs] = await Promise.all([
+      this.documentQueue.getJobs(['completed', 'failed'], 0, 199),
+      this.embeddingQueue.getJobs(['completed', 'failed'], 0, 199),
+    ]);
+    const latestFailure = [...processingJobs, ...embeddingJobs]
+      .filter(
+        (job) =>
+          job.data.fileId === documentId &&
+          job.data.userId === userId &&
+          Boolean(job.failedReason || job.stacktrace?.length),
+      )
+      .sort((left, right) => (right.finishedOn ?? 0) - (left.finishedOn ?? 0))[0];
+
+    return (
+      latestFailure?.failedReason ??
+      latestFailure?.stacktrace?.[0]?.split('\n')[0] ??
+      null
+    );
+  }
 
   async listDocuments(user: LoggedInUser, query: ListDocumentsQuery = {}) {
     try {
@@ -217,6 +561,16 @@ export class FileUploadService {
   async uploadFile(files: Express.Multer.File[], user: LoggedInUser) {
     if (!files?.length) {
       return TResponse(HttpStatusCodes.BAD_REQUEST, false, 'No files provided');
+    }
+
+    const allowedExtensions = new Set([
+      '.pdf', '.docx', '.doc', '.xlsx', '.xls', '.csv', '.md', '.markdown',
+      '.html', '.htm', '.json', '.png', '.jpg', '.jpeg', '.webp', '.tif',
+      '.tiff', '.bmp', '.gif', '.pptx', '.ppt', '.txt',
+    ]);
+    const unsupported = files.find((file) => !allowedExtensions.has(extname(file.originalname).toLowerCase()));
+    if (unsupported) {
+      return TResponse(HttpStatusCodes.BAD_REQUEST, false, `Unsupported file type: ${unsupported.originalname}`);
     }
 
     const existingUser = await this.userService.findByEmail(user.email);

@@ -2,6 +2,7 @@
 
 import { AppShell } from '@/components/layout/AppShell';
 import { FileUploadZone } from '@/components/documents/FileUploadZone';
+import { ProjectChatPanel } from '@/components/projects/ProjectChatPanel';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -13,10 +14,14 @@ import { StatusIndicator } from '@/components/ui/StatusIndicator';
 import { useDocumentRealtime } from '@/contexts/DocumentRealtimeContext';
 import { useToast } from '@/contexts/ToastContext';
 import { formatFileSize, getFileTypeLabel } from '@/lib/format';
+import {
+  DOCUMENT_FAILURE_MESSAGE,
+  getUserFacingErrorMessage,
+} from '@/lib/user-facing-errors';
 import { documentsService } from '@/services/documents.service';
 import { projectsService } from '@/services/projects.service';
 import { DocumentItem, ProjectItem } from '@/types';
-import { ArrowLeft, ChevronRight, FileText, Link2, MessageSquare, Plus, Search, Unlink, Upload } from 'lucide-react';
+import { ArrowLeft, ChevronRight, FileText, Link2, Plus, Search, Unlink, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -29,15 +34,15 @@ function documentProgress(doc: DocumentItem) {
     return { value: 100, label: 'Available for AI chat', indeterminate: false, variant: 'success' as const };
   }
   if (status === 'failed') {
-    return { value: 100, label: doc.errorMessage || 'Processing failed', indeterminate: false, variant: 'error' as const };
+    return { value: 100, label: DOCUMENT_FAILURE_MESSAGE, indeterminate: false, variant: 'error' as const };
   }
   if (status === 'uploaded' || status === 'queued') {
-    return { value: 0, label: status === 'uploaded' ? 'Waiting to be queued' : 'Waiting in processing queue', indeterminate: false, variant: 'accent' as const };
+    return { value: 0, label: status === 'uploaded' ? 'Waiting to start' : 'Waiting to be prepared', indeterminate: false, variant: 'accent' as const };
   }
   if (progress.processingStage === 'embedding') {
     const total = progress.totalChunks;
     const value = total > 0 ? Math.round((progress.processedChunks / total) * 100) : 0;
-    return { value, label: `${value}% — Indexing ${progress.processedChunks} of ${total} chunks`, indeterminate: total === 0, variant: 'accent' as const };
+    return { value, label: `Making searchable · ${value}%`, indeterminate: total === 0, variant: 'accent' as const };
   }
   if (progress.processingStage === 'chunking') {
     return { value: 70, label: '70% — Splitting and indexing text', indeterminate: false, variant: 'accent' as const };
@@ -149,7 +154,7 @@ export default function ProjectDetailsPage() {
       setUploadModalOpen(false);
       showToast({ title: 'Files added to project', description: `${uploadedDocs.length} uploaded file${uploadedDocs.length === 1 ? '' : 's'} linked to ${project.name}.`, variant: 'success' });
     } catch (error) {
-      showToast({ title: 'Files uploaded, but not linked', description: error instanceof Error ? error.message : 'Try linking the files from the library.', variant: 'error' });
+      showToast({ title: 'Files uploaded, but not linked', description: getUserFacingErrorMessage(error, 'We couldn’t link the files. Please try again.'), variant: 'error' });
     }
   };
 
@@ -182,10 +187,16 @@ export default function ProjectDetailsPage() {
         </section>
         </div>
 
-        <section className={`${panelClass} flex min-h-[480px] flex-col lg:min-h-0`} aria-label="AI Chat">
-          <div className="flex h-12 items-center justify-between border-b border-[#2B3142] px-4"><div className={`flex items-center gap-2 ${collapsed.chat ? 'lg:hidden' : ''}`}><MessageSquare className="h-4 w-4 text-[#8B6CFF]" /><h2 className="text-sm font-semibold">AI Chat</h2></div><button aria-label={collapsed.chat ? 'Expand AI chat' : 'Collapse AI chat'} onClick={() => togglePanel('chat')} className="rounded-md p-1.5 text-[#9299AB] hover:bg-[#22283A] hover:text-white"><ChevronRight className={`h-4 w-4 transition-transform ${collapsed.chat ? '' : 'rotate-180'}`} /></button></div>
-          {!collapsed.chat && <div className="flex min-h-[300px] flex-1 flex-col p-4"><div className="flex-1 space-y-3"><div className="max-w-[92%] rounded-xl rounded-tl-sm border border-[#343B4D] bg-[#1B2030] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#A995FF]">AI assistant</p><p className="mt-1.5 text-xs leading-5 text-[#D5D8E2]">Link or upload documents, then ask questions about their contents.</p></div>{projectDocs.length > 0 && <div className="rounded-lg border border-[#2B3142] bg-[#10131B]/60 p-3 text-xs leading-5 text-[#9299AB]">{projectDocs.filter((doc) => doc.status === 'processed').length} of {projectDocs.length} linked documents are ready. AI chat will be available when chat is connected.</div>}</div><div className="mt-4 border-t border-[#2B3142] pt-3"><div className="flex gap-2"><input disabled placeholder="AI chat is not connected yet" aria-label="Ask AI something" className="min-w-0 flex-1 rounded-lg border border-[#343B4D] bg-[#10131B] px-3 py-2 text-xs text-[#9299AB] placeholder:text-[#777F91] disabled:cursor-not-allowed" /><Button variant="primary" size="sm" disabled>Send</Button></div><p className="mt-2 text-[10px] text-[#777F91]">Chat is coming soon. Your project documents are available in the viewer.</p></div></div>}
-        </section>
+        <ProjectChatPanel
+          projectId={project.id}
+          readyDocumentCount={projectDocs.filter((doc) => doc.status === 'processed').length}
+          failedDocumentCount={projectDocs.filter((doc) => doc.status === 'failed').length}
+          documents={projectDocs}
+          totalDocumentCount={projectDocs.length}
+          collapsed={collapsed.chat}
+          onToggle={() => togglePanel('chat')}
+          panelClass={panelClass}
+        />
       </div>
 
       <Modal open={addModalOpen} onClose={() => setAddModalOpen(false)} title="Add Documents from Library" description="Select one or more documents to associate with this project." size="lg" footer={<><Button variant="ghost" onClick={() => setAddModalOpen(false)} disabled={saving}>Cancel</Button><Button variant="primary" disabled={selectedToAdd.size === 0} loading={saving} onClick={() => void handleAddDocuments()}>Add {selectedToAdd.size > 0 ? `(${selectedToAdd.size})` : ''}</Button></>}>

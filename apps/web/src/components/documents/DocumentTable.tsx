@@ -49,8 +49,9 @@ export function DocumentTable({
   onRetry,
   onDelete,
 }: DocumentTableProps) {
+  const selectableDocuments = documents.filter((doc) => ['failed', 'processed'].includes(doc.status));
   const allSelected =
-    documents.length > 0 && documents.every((doc) => selectedIds.has(doc.id));
+    selectableDocuments.length > 0 && selectableDocuments.every((doc) => selectedIds.has(doc.id));
 
   const renderSortIcon = (field: DocumentSortField) => {
     if (sortBy !== field) {
@@ -72,6 +73,7 @@ export function DocumentTable({
               <input
                 type="checkbox"
                 checked={allSelected}
+                disabled={selectableDocuments.length === 0}
                 onChange={onToggleSelectAll}
                 aria-label="Select all documents on page"
                 className="h-4 w-4 rounded border-[#2B3142] bg-[#10131B] accent-[#8B6CFF] cursor-pointer"
@@ -141,6 +143,7 @@ export function DocumentTable({
                   <input
                     type="checkbox"
                     checked={isSelected}
+                    disabled={!['failed', 'processed'].includes(doc.status)}
                     onChange={() => onToggleSelect(doc.id)}
                     aria-label={`Select ${doc.name}`}
                     className="h-4 w-4 rounded border-[#2B3142] bg-[#10131B] accent-[#8B6CFF] cursor-pointer"
@@ -166,8 +169,7 @@ export function DocumentTable({
                             className="w-24"
                           />
                           <span className="text-[11px] text-[#9299AB] tabular-nums">
-                            {doc.progress.processedChunks}/
-                            {doc.progress.totalChunks} chunks
+                            {pct}% ready
                           </span>
                         </div>
                       )}
@@ -221,13 +223,13 @@ export function DocumentTable({
                             },
                           ]
                         : []),
-                      {
+                      ...(doc.status === 'processed' || doc.status === 'failed' ? [{
                         id: 'delete',
                         label: 'Delete',
                         icon: <Trash2 className="h-3.5 w-3.5" />,
                         danger: true,
                         onClick: () => onDelete(doc),
-                      },
+                      }] : []),
                     ]}
                   />
                 </td>

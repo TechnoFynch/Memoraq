@@ -3,6 +3,7 @@ import { ProjectService } from '@/project/project.service.js';
 import {
   LinkProjectDocumentsSchema,
   type CreateProjectPayload,
+  UpdateProjectSchema,
 } from '@/project/project.validator.js';
 import { HttpStatusCodes } from '@/common/enums/http-status-codes.enum.js';
 import { TResponse } from '@/common/utils/response.util.js';
@@ -15,6 +16,7 @@ import {
   Inject,
   Param,
   Post,
+  Patch,
   Req,
   Res,
   UseGuards,
@@ -67,6 +69,22 @@ export class ProjectController {
       projectId,
     );
 
+    return res.status(code).json(result);
+  }
+
+  @Patch(':projectId')
+  async updateProject(@Req() req: Request, @Res() res: Response, @Param('projectId') projectId: string, @Body() payload: unknown) {
+    const parsed = UpdateProjectSchema.safeParse(payload);
+    if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message });
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.projectService.updateProject(user.id, projectId, parsed.data);
+    return res.status(code).json(result);
+  }
+
+  @Delete(':projectId')
+  async deleteProject(@Req() req: Request, @Res() res: Response, @Param('projectId') projectId: string) {
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.projectService.deleteProject(user.id, projectId);
     return res.status(code).json(result);
   }
 

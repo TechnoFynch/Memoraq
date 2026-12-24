@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Req,
   Res,
   UseGuards,
@@ -15,6 +16,7 @@ import {
   RegisterUserSchema,
   type RegisterUserPayload,
   LoginUserSchema,
+  UpdateProfileSchema,
 } from '@/users/users.validator.js';
 import z4 from 'zod/v4';
 import type { Request, Response } from 'express';
@@ -28,12 +30,22 @@ export class UsersController {
     return await this.usersService.getAllUsers();
   }
 
-  @Get('/me')
+  @Get('/users/me')
   @UseGuards(JwtAuthGuard)
   async getCurrentUser(@Req() req: Request, @Res() res: Response) {
     const user = req.user as LoggedInUser;
     const { code, result } = await this.usersService.getCurrentUser(user.id);
 
+    return res.status(code).json(result);
+  }
+
+  @Patch('/users/me')
+  @UseGuards(JwtAuthGuard)
+  async updateCurrentUser(@Req() req: Request, @Res() res: Response, @Body() payload: unknown) {
+    const parsed = UpdateProfileSchema.safeParse(payload);
+    if (!parsed.success) return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message });
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.usersService.updateProfile(user.id, parsed.data.name);
     return res.status(code).json(result);
   }
 

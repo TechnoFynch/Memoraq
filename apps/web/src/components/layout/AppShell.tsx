@@ -1,9 +1,26 @@
 'use client';
 
 import { Sidebar } from '@/components/layout/Sidebar';
-import { ReactNode } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
+import { getAccessToken } from '@/lib/auth';
+import { useRouter } from 'next/navigation';
+import { ReactNode, useEffect, useState } from 'react';
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { isLoading } = useAuth();
+  const router = useRouter();
+  const [hasToken, setHasToken] = useState(false);
+
+  useEffect(() => {
+    const authenticated = Boolean(getAccessToken());
+    setHasToken(authenticated);
+    if (!authenticated) router.replace('/login');
+  }, [router]);
+
+  if (isLoading || !hasToken) {
+    return <main className="min-h-screen bg-[#10131B]" aria-label="Loading" />;
+  }
+
   return (
     <div className="min-h-screen bg-[#10131B] text-[#F5F5FA]">
       <Sidebar />
