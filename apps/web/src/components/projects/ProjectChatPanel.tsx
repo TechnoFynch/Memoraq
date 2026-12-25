@@ -105,6 +105,52 @@ export function ProjectChatPanel({
       .getConversation(conversationId)
       .then((conversation) => {
         if (!disposed) setMessages(conversation?.messages ?? []);
+        if (!disposed) {
+          void aiChatService.getRecoverableMessageJob(conversationId).then((job) => {
+            if (disposed || !job) return;
+            if (job.result) {
+              void aiChatService.getConversation(conversationId).then((fresh) => {
+                if (!disposed) setMessages(fresh?.messages ?? conversation?.messages ?? []);
+              }).catch(() => undefined);
+              return;
+            }
+            if (job.status !== 'waiting' && job.status !== 'active' && job.status !== 'delayed') return;
+            activeJobRef.current = { conversationId, jobId: job.jobId };
+            setPendingJobId(job.jobId);
+            setPendingQuestion(job.query ?? '');
+            setPendingStage(typeof job.progress === 'object' && job.progress?.stage ? job.progress.stage : 'Working on your request');
+            setPendingPercent(typeof job.progress === 'object' ? job.progress?.percent ?? 0 : 0);
+            setSending(true);
+            void (async () => {
+              try {
+                let result = job.result;
+                while (!result) {
+                  await new Promise((resolve) => window.setTimeout(resolve, 1500));
+                  const status = await aiChatService.getMessageJob(conversationId, job.jobId);
+                  if (disposed) return;
+                  if (typeof status.progress === 'object' && status.progress) {
+                    setPendingStage(status.progress.stage ?? 'Working on your request');
+                    setPendingPercent(status.progress.percent ?? 0);
+                  }
+                  if (status.status === 'failed') throw new Error(status.error || 'Chat generation failed. Please try again.');
+                  if (status.status === 'completed') result = status.result;
+                }
+                if (!result) throw new Error('The chat job completed without a response.');
+                const fresh = await aiChatService.getConversation(conversationId);
+                if (!disposed) setMessages(fresh?.messages ?? [...(conversation?.messages ?? []), result.userMessage, result.assistantMessage]);
+              } catch (resumeError) {
+                if (!disposed) setError(getUserFacingErrorMessage(resumeError, 'We couldn’t restore the pending answer.'));
+              } finally {
+                if (!disposed) {
+                  setPendingQuestion(null);
+                  setPendingJobId(null);
+                  setSending(false);
+                  activeJobRef.current = null;
+                }
+              }
+            })();
+          }).catch(() => undefined);
+        }
       })
       .catch((loadError: unknown) => {
         if (!disposed) {

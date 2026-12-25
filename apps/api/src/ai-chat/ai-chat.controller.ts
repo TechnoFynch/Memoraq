@@ -86,6 +86,13 @@ export class AiChatController {
     return res.status(code).json(result);
   }
 
+  @Get('conversations/:conversationId/jobs/recoverable')
+  async getRecoverableMessageJob(@Req() req: Request, @Res() res: Response, @Param('conversationId', ParseUUIDPipe) conversationId: string) {
+    const user = req.user as LoggedInUser;
+    const { code, result } = await this.aiChatService.getRecoverableMessageJob(user.id, conversationId);
+    return res.status(code).json(result);
+  }
+
   @Get('conversations/:conversationId/jobs/:jobId')
   async getMessageJob(@Req() req: Request, @Res() res: Response, @Param('conversationId', ParseUUIDPipe) conversationId: string, @Param('jobId') jobId: string) {
     const user = req.user as LoggedInUser;

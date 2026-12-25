@@ -17,6 +17,7 @@ export interface ChatMessageJob {
   progress?: { stage?: string; percent?: number } | number;
   result?: SendMessageResult;
   error?: string;
+  query?: string;
 }
 
 export const aiChatService = {
@@ -70,6 +71,18 @@ export const aiChatService = {
     );
     if (!response.data) throw new Error('The server did not return the job status.');
     return response.data;
+  },
+
+  async getRecoverableMessageJob(conversationId: string): Promise<ChatMessageJob | null> {
+    const response = await apiRequest<{ job?: ChatMessageJob | null; jobId?: string; status?: ChatMessageJob['status']; progress?: ChatMessageJob['progress']; result?: ChatMessageJob['result']; error?: string; query?: string }>(
+      `/conversations/${conversationId}/jobs/recoverable`,
+      { method: 'GET' },
+    );
+    if (response.data?.jobId) {
+      const { jobId, status, progress, result, error, query } = response.data;
+      return { jobId, status: status ?? 'unknown', progress, result, error, query };
+    }
+    return response.data?.job ?? null;
   },
 
   async cancelMessageJob(conversationId: string, jobId: string): Promise<void> {
